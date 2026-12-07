@@ -1,6 +1,8 @@
 name: Build APK (Artifact only)
 
 on:
+  push:
+    branches: ["feature/**"]
   workflow_dispatch:
 
 concurrency:
