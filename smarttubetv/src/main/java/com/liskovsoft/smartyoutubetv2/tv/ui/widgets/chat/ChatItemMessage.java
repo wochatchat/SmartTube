@@ -7,6 +7,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.ChatItem;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationManager;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
@@ -25,6 +26,10 @@ public class ChatItemMessage implements IMessage {
     private ChatItemAuthor mAuthor;
     private Date mCreatedAt;
     private CommentItem mCommentItem;
+    private CharSequence mHeader;
+    private String mOriginalMessage;
+    private String mTranslatedMessage;
+    private boolean mShowOriginal;
 
     public static ChatItemMessage from(ChatItem chatItem) {
         ChatItemMessage message = new ChatItemMessage();
@@ -49,7 +54,10 @@ public class ChatItemMessage implements IMessage {
                     commentItem.getPublishedDate(),
                     commentItem.getReplyCount(),
                     commentItem.isLiked() ? String.format("(%s)", context.getString(R.string.you_liked)) : null);
-            message.mText = TextUtils.concat(Utils.bold(header), "\n", Utils.createSmallNewLine(), commentItem.getMessage());
+            message.mHeader = Utils.bold(header);
+            message.mOriginalMessage = commentItem.getMessage();
+            message.mShowOriginal = TranslationManager.instance(context).isCommentOriginalVisible();
+            message.mText = message.buildText();
         }
         message.mAuthor = ChatItemAuthor.from(commentItem);
         message.mCreatedAt = new Date();
@@ -159,6 +167,37 @@ public class ChatItemMessage implements IMessage {
         }
 
         return MAX_LENGTH;
+    }
+
+    private CharSequence buildText() {
+        if (mHeader == null) {
+            return mTranslatedMessage != null && !mShowOriginal ? mTranslatedMessage : mOriginalMessage;
+        }
+        CharSequence body = mOriginalMessage;
+        if (mTranslatedMessage != null) {
+            body = mShowOriginal
+                    ? TextUtils.concat(mOriginalMessage, "\n", Utils.createSmallNewLine(), mTranslatedMessage)
+                    : mTranslatedMessage;
+        }
+        return TextUtils.concat(mHeader, "\n", Utils.createSmallNewLine(), body);
+    }
+
+    public String getOriginalMessage() {
+        return mOriginalMessage;
+    }
+
+    public void setTranslatedMessage(String translatedMessage) {
+        mTranslatedMessage = translatedMessage;
+        mText = buildText();
+    }
+
+    public void copyTranslationFrom(ChatItemMessage other) {
+        if (other == null) {
+            return;
+        }
+        mTranslatedMessage = other.mTranslatedMessage;
+        mShowOriginal = other.mShowOriginal;
+        mText = buildText();
     }
 
     @Override

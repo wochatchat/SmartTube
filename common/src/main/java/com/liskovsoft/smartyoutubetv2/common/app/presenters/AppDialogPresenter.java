@@ -167,6 +167,10 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
         return isDialogShown() && isTypeComments();
     }
 
+    public void clearCategories() {
+        mCategories = new ArrayList<>();
+    }
+
     public void appendCategory(OptionCategory category) {
         mCategories.add(category);
     }

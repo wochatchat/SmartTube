@@ -39,6 +39,7 @@ import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationDialogHelper;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import com.liskovsoft.youtubeapi.service.YouTubeSignInService;
@@ -509,9 +510,7 @@ public class PlayerUIController extends BasePlayerController {
 
         String title = String.format("%s - %s", video.getTitleFull(), video.getAuthor());
 
-        dialogPresenter.appendLongTextCategory(title, UiOptionItem.from(description));
-
-        dialogPresenter.showDialog(title);
+        TranslationDialogHelper.show(getContext(), dialogPresenter, title, description);
     }
 
     private void onShareLink() {

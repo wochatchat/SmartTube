@@ -16,6 +16,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsRece
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsReceiver.Backup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsReceiver.Callback;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationManager;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.preference.LeanbackPreferenceDialogFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat.ChatItemMessage;
@@ -34,6 +35,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     private CommentGroup mCurrentGroup;
     private List<ChatItemMessage> mBackupMessages;
     private ChatItemMessage mFocusedMessage;
+    private TranslationManager mTranslationManager;
+    private boolean mViewDestroyed;
 
     private static class CommentsBackup implements Backup {
         public CommentsBackup(List<ChatItemMessage> backupMessages, ChatItemMessage focusedMessage, CommentGroup currentGroup) {
@@ -84,6 +87,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         if (mCommentsReceiver == null) {
             return view;
         }
+        mViewDestroyed = false;
+        mTranslationManager = TranslationManager.instance(view.getContext());
 
         MessagesList messagesList = (MessagesList) view.findViewById(R.id.messagesList);
         MessagesListAdapter<ChatItemMessage> adapter = new MessagesListAdapter<>(SENDER_ID, (imageView, url, payload) ->
@@ -176,6 +181,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
 
     private void appendMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
         adapter.addToStart(message, false);
+        requestTranslation(adapter, message);
 
         if (mFocusedMessage == null && IMessage.checkMessage(message)) {
             mFocusedMessage = message;
@@ -184,6 +190,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     }
 
     private void syncMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
+        requestTranslation(adapter, message);
         adapter.update(message);
 
         if ((mFocusedMessage == null || Helpers.equals(mFocusedMessage.getId(), message.getId())) && IMessage.checkMessage(message)) {
@@ -192,12 +199,36 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         }
     }
 
+    private void requestTranslation(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
+        if (mTranslationManager == null || !mTranslationManager.isEnabled()
+                || message.getOriginalMessage() == null || message.getOriginalMessage().trim().isEmpty()) {
+            return;
+        }
+        final String messageId = message.getId();
+        final String original = message.getOriginalMessage();
+        int priority = mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)
+                ? TranslationManager.PRIORITY_INTERACTIVE : TranslationManager.PRIORITY_VISIBLE;
+        mTranslationManager.translate(original, priority, (source, translated, fromCache) -> {
+            if (mViewDestroyed || !original.equals(source) || original.equals(translated)) {
+                return;
+            }
+            ChatItemMessage updated = ChatItemMessage.from(getContext(), message.getCommentItem());
+            updated.setTranslatedMessage(translated);
+            if (adapter.update(messageId, updated)
+                    && mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)) {
+                mFocusedMessage = updated;
+                adapter.setFocusedMessage(updated);
+            }
+        });
+    }
+
     public void enableTransparent(boolean enable) {
         mIsTransparent = enable;
     }
 
     @Override
     public void onDestroyView() {
+        mViewDestroyed = true;
         super.onDestroyView();
         backupMessages();
     }

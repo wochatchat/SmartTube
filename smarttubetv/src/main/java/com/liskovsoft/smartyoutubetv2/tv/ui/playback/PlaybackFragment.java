@@ -60,6 +60,7 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.DebugInfoManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.ExoPlayerInitializer;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.SubtitleManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.renderer.CustomOverridesRenderersFactory;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.selector.RestoreTrackSelector;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
@@ -125,6 +126,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private Boolean mIsControlsShownPreviously;
     private Video mPendingFocus;
     private String mSelectedVideoId;
+    private String mDisplayedTitle;
+    private String mDisplayedTitleKey;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -637,8 +640,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             MediaMetadataCompat.Builder metadataBuilder = new MediaMetadataCompat.Builder();
 
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, getVideo().videoId);
-            metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, getVideo().getTitleFull());
-            metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, getVideo().getTitleFull());
+            String title = getDisplayedTitle(getVideo());
+            metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, title);
+            metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title);
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, getVideo().getAuthor());
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, Helpers.toString(getVideo().getSecondTitleFull()));
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, getVideo().getCardImageUrl());
@@ -837,13 +841,42 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void setVideo(Video video) {
         mExoPlayerController.setVideo(video);
+        mDisplayedTitle = video != null ? video.getTitleFull() : null;
+        mDisplayedTitleKey = video != null ? video.videoId + "\n" + video.getTitleFull() : null;
 
         if (mPlayerGlue != null && video != null) {
-            // Preserve player formatting
-            mPlayerGlue.setTitle(video.getTitleFull() != null ? video.getTitleFull() : "...");
+            // Preserve player formatting and show the original immediately.
+            mPlayerGlue.setTitle(mDisplayedTitle != null ? mDisplayedTitle : "...");
             mPlayerGlue.setSubtitle(video.getSecondTitleFull() != null ? createSubtitle(video) : "...");
             mPlayerGlue.setVideo(video);
+            requestTranslatedTitle(video);
         }
+    }
+
+    private void requestTranslatedTitle(Video video) {
+        String original = video.getTitleFull();
+        if (original == null || original.trim().isEmpty()) {
+            return;
+        }
+        final String key = video.videoId + "\n" + original;
+        TranslationManager.instance(getContext()).translate(original, TranslationManager.PRIORITY_INTERACTIVE,
+                (source, translated, fromCache) -> {
+                    if (key.equals(mDisplayedTitleKey) && getVideo() != null && mPlayerGlue != null) {
+                        mDisplayedTitle = translated;
+                        mPlayerGlue.setTitle(translated);
+                        if (mMediaSessionConnector != null) {
+                            mMediaSessionConnector.invalidateMediaSessionMetadata();
+                        }
+                    }
+                });
+    }
+
+    private String getDisplayedTitle(Video video) {
+        if (video != null && (video.videoId + "\n" + video.getTitleFull()).equals(mDisplayedTitleKey)
+                && mDisplayedTitle != null) {
+            return mDisplayedTitle;
+        }
+        return video != null ? video.getTitleFull() : null;
     }
 
     @Override

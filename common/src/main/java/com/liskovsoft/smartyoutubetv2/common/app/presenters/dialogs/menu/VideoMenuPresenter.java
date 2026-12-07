@@ -33,6 +33,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationDialogHelper;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
@@ -707,8 +708,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void showLongTextDialog(String description) {
-        mDialogPresenter.appendLongTextCategory(mVideo.getTitle(), UiOptionItem.from(description));
-        mDialogPresenter.showDialog(mVideo.getTitle());
+        TranslationDialogHelper.show(getContext(), mDialogPresenter, mVideo.getTitle(), description);
     }
 
     private void appendSubscribeButton() {

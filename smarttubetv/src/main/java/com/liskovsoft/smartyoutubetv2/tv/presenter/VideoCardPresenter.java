@@ -22,6 +22,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationManager;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.LongClickPresenter;
@@ -125,8 +126,21 @@ public class VideoCardPresenter extends LongClickPresenter {
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
         Context context = cardView.getContext();
 
-        cardView.setTitleText(video.getTitle());
+        final String originalTitle = video.getTitle();
+        final String videoKey = video.videoId != null ? video.videoId : String.valueOf(video.getId());
+        cardView.setTag(R.id.translation_binding, videoKey + "\n" + originalTitle);
+        cardView.setTitleText(originalTitle);
         cardView.setContentText(video.getSecondTitle());
+
+        if (originalTitle != null && !originalTitle.trim().isEmpty()) {
+            TranslationManager.instance(context).translate(originalTitle, TranslationManager.PRIORITY_VISIBLE,
+                    (original, translated, fromCache) -> {
+                        Object binding = cardView.getTag(R.id.translation_binding);
+                        if ((videoKey + "\n" + original).equals(binding)) {
+                            cardView.setTitleText(translated);
+                        }
+                    });
+        }
         // Count progress that very close to zero. E.g. when user closed video immediately.
         cardView.setProgress(video.percentWatched > 0 && video.percentWatched < 1 ? 1 : Math.round(video.percentWatched));
         cardView.setBadgeText(
@@ -178,6 +192,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         super.onUnbindViewHolder(viewHolder);
 
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
+        cardView.setTag(R.id.translation_binding, null);
 
         // Remove references to images so that the garbage collector can free up memory.
         cardView.setBadgeImage(null);

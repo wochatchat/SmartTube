@@ -1,0 +1,30 @@
+name: Cleanup Artifacts
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: smarttube-cleanup-artifacts
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete old workflow artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ids=$(gh api "repos/${GH_REPO}/actions/artifacts?per_page=100" --paginate \
+            --jq '.artifacts[] | select(.expired != true) | .id' | tail -n +11)
+          for id in $ids; do
+            gh api -X DELETE "repos/${GH_REPO}/actions/artifacts/${id}" || true
+          done

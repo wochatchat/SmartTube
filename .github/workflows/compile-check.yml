@@ -1,0 +1,44 @@
+name: Compile Check
+
+on:
+  push:
+    branches: ["feature/**", "fix/**", "refactor/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: smarttube-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Compile and test Round 1
+        run: |
+          chmod +x gradlew
+          ./gradlew lintStbetaRelease :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest assembleStbetaRelease --no-daemon
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smarttube-lint-report
+          path: '**/build/reports/lint-results-*.html'
+          if-no-files-found: warn
