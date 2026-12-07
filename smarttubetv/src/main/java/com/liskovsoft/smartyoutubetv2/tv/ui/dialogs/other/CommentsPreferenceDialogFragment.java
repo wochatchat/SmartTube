@@ -212,12 +212,11 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
             if (mViewDestroyed || !original.equals(source) || original.equals(translated)) {
                 return;
             }
-            ChatItemMessage updated = ChatItemMessage.from(getContext(), message.getCommentItem());
-            updated.setTranslatedMessage(translated);
-            if (adapter.update(messageId, updated)
+            message.setTranslatedMessage(translated);
+            if (adapter.update(messageId, message)
                     && mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)) {
-                mFocusedMessage = updated;
-                adapter.setFocusedMessage(updated);
+                mFocusedMessage = message;
+                adapter.setFocusedMessage(message);
             }
         });
     }
