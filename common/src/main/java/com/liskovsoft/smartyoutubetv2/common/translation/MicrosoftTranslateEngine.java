@@ -2,10 +2,6 @@ package com.liskovsoft.smartyoutubetv2.common.translation;
 
 import androidx.annotation.NonNull;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
@@ -35,10 +31,14 @@ public final class MicrosoftTranslateEngine implements TranslationEngine {
         if (texts.isEmpty()) {
             return new ArrayList<>();
         }
-        JSONArray payload = new JSONArray();
-        for (String text : texts) {
-            payload.put(text != null ? text : "");
+        StringBuilder payload = new StringBuilder("[");
+        for (int i = 0; i < texts.size(); i++) {
+            if (i > 0) {
+                payload.append(',');
+            }
+            payload.append('"').append(escapeJson(texts.get(i) != null ? texts.get(i) : "")).append('"');
         }
+        payload.append(']');
         String url = ENDPOINT + "?from=&to=" + encodeTarget(targetLanguage)
                 + "&isEnterpriseClient=false";
         Request request = new Request.Builder()
@@ -62,26 +62,41 @@ public final class MicrosoftTranslateEngine implements TranslationEngine {
     @NonNull
     static List<String> parseResponse(@NonNull String json, @NonNull List<String> originals)
             throws IOException {
-        try {
-            JSONArray response = new JSONArray(json);
-            if (response.length() != originals.size()) {
-                throw new IOException("Microsoft response item count mismatch");
-            }
-            List<String> result = new ArrayList<>(originals.size());
-            for (int i = 0; i < response.length(); i++) {
-                JSONObject item = response.optJSONObject(i);
-                JSONArray translations = item != null ? item.optJSONArray("translations") : null;
-                JSONObject first = translations != null ? translations.optJSONObject(0) : null;
-                String value = first != null ? first.optString("text", "") : "";
-                if (value.isEmpty() && originals.get(i) != null && !originals.get(i).isEmpty()) {
-                    throw new IOException("Microsoft response contains empty text");
-                }
-                result.add(value);
-            }
-            return result;
-        } catch (JSONException error) {
-            throw new IOException("invalid Microsoft translation response", error);
+        List<?> response = TranslationJson.array(TranslationJson.parse(json));
+        if (response.size() != originals.size()) {
+            throw new IOException("Microsoft response item count mismatch");
         }
+        List<String> result = new ArrayList<>(originals.size());
+        for (int i = 0; i < response.size(); i++) {
+            java.util.Map<?, ?> item = TranslationJson.object(response.get(i));
+            List<?> translations = TranslationJson.array(item.get("translations"));
+            if (translations.isEmpty()) {
+                throw new IOException("Microsoft response has no translations");
+            }
+            java.util.Map<?, ?> first = TranslationJson.object(translations.get(0));
+            String value = TranslationJson.stringOrEmpty(first.get("text"));
+            if (value.isEmpty() && originals.get(i) != null && !originals.get(i).isEmpty()) {
+                throw new IOException("Microsoft response contains empty text");
+            }
+            result.add(value);
+        }
+        return result;
+    }
+
+    private static String escapeJson(@NonNull String value) {
+        StringBuilder result = new StringBuilder(value.length() + 16);
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            switch (current) {
+                case '\\': result.append("\\\\"); break;
+                case '"': result.append("\\\""); break;
+                case '\n': result.append("\\n"); break;
+                case '\r': result.append("\\r"); break;
+                case '\t': result.append("\\t"); break;
+                default: result.append(current);
+            }
+        }
+        return result.toString();
     }
 
     @Override

@@ -2,9 +2,6 @@ package com.liskovsoft.smartyoutubetv2.common.translation;
 
 import androidx.annotation.NonNull;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
@@ -65,28 +62,25 @@ public final class GoogleFreeEngine implements TranslationEngine {
 
     @NonNull
     static String parseTranslated(@NonNull String json) throws IOException {
-        try {
-            JSONArray rows = new JSONArray(json).optJSONArray(0);
-            if (rows == null) {
-                throw new IOException("Google response has no segments");
-            }
-            StringBuilder result = new StringBuilder();
-            for (int i = 0; i < rows.length(); i++) {
-                JSONArray segment = rows.optJSONArray(i);
-                if (segment != null) {
-                    String value = segment.optString(0, "");
-                    if (!value.isEmpty()) {
-                        result.append(value);
-                    }
+        List<?> root = TranslationJson.array(TranslationJson.parse(json));
+        if (root.isEmpty()) {
+            throw new IOException("Google response has no segments");
+        }
+        List<?> rows = TranslationJson.array(root.get(0));
+        StringBuilder result = new StringBuilder();
+        for (Object value : rows) {
+            List<?> segment = TranslationJson.array(value);
+            if (!segment.isEmpty()) {
+                String text = TranslationJson.stringOrEmpty(segment.get(0));
+                if (!text.isEmpty()) {
+                    result.append(text);
                 }
             }
-            if (result.length() == 0) {
-                throw new IOException("Google response has no text");
-            }
-            return result.toString();
-        } catch (JSONException error) {
-            throw new IOException("invalid Google translation response", error);
         }
+        if (result.length() == 0) {
+            throw new IOException("Google response has no text");
+        }
+        return result.toString();
     }
 
     private static String encode(String value) {

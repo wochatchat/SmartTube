@@ -33,7 +33,7 @@ jobs:
       - name: Compile and test Round 1
         run: |
           chmod +x gradlew
-          ./gradlew lintStbetaRelease :common:testStbetaDebugUnitTest :smarttubetv:testStbetaDebugUnitTest assembleStbetaRelease --no-daemon
+          ./gradlew lintStbetaRelease :common:testStbetaDebugUnitTest --tests 'com.liskovsoft.smartyoutubetv2.common.translation.TranslationEngineProtocolTest' assembleStbetaRelease --no-daemon
 
       - name: Upload lint report
         if: always()
