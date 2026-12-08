@@ -36,6 +36,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     private List<ChatItemMessage> mBackupMessages;
     private ChatItemMessage mFocusedMessage;
     private TranslationManager mTranslationManager;
+    private MessagesListAdapter<ChatItemMessage> mMessagesAdapter;
+    private final TranslationManager.SettingsListener mTranslationSettingsListener = this::refreshTranslations;
     private boolean mViewDestroyed;
 
     private static class CommentsBackup implements Backup {
@@ -89,6 +91,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         }
         mViewDestroyed = false;
         mTranslationManager = TranslationManager.instance(view.getContext());
+        mTranslationManager.addSettingsListener(mTranslationSettingsListener);
 
         MessagesList messagesList = (MessagesList) view.findViewById(R.id.messagesList);
         MessagesListAdapter<ChatItemMessage> adapter = new MessagesListAdapter<>(SENDER_ID, (imageView, url, payload) ->
@@ -97,6 +100,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                     .apply(ViewUtil.glideOptions())
                     .circleCrop() // resize image
                     .into(imageView));
+        mMessagesAdapter = adapter;
         adapter.setLoadMoreListener((page, totalItemsCount) -> mCommentsReceiver.onLoadMore(mCurrentGroup));
         adapter.setOnMessageViewClickListener((v, message) -> mCommentsReceiver.onCommentClicked(message.getCommentItem()));
         adapter.setOnMessageViewLongClickListener((v, message) -> mCommentsReceiver.onCommentLongClicked(message.getCommentItem()));
@@ -164,6 +168,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
             adapter.addToEnd(mBackupMessages, false);
             adapter.setFocusedMessage(mFocusedMessage);
         }
+        refreshTranslations();
 
         if (mIsTransparent) {
             // Enable transparent shadow outline on parent (R.id.settings_preference_fragment_container)
@@ -190,8 +195,15 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     }
 
     private void syncMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
-        requestTranslation(adapter, message);
+        ChatItemMessage current = findMessage(adapter, message.getId(), message.getOriginalMessage());
+        if (current != null) {
+            message.copyTranslationFrom(current);
+        }
+        if (mTranslationManager != null) {
+            message.setShowOriginal(mTranslationManager.isCommentOriginalVisible());
+        }
         adapter.update(message);
+        requestTranslation(adapter, message);
 
         if ((mFocusedMessage == null || Helpers.equals(mFocusedMessage.getId(), message.getId())) && IMessage.checkMessage(message)) {
             mFocusedMessage = message;
@@ -206,19 +218,52 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         }
         final String messageId = message.getId();
         final String original = message.getOriginalMessage();
+        final String configuration = mTranslationManager.getConfigurationKey();
         int priority = mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)
                 ? TranslationManager.PRIORITY_INTERACTIVE : TranslationManager.PRIORITY_VISIBLE;
         mTranslationManager.translate(original, priority, (source, translated, fromCache) -> {
-            if (mViewDestroyed || !original.equals(source) || original.equals(translated)) {
+            if (mViewDestroyed || !configuration.equals(mTranslationManager.getConfigurationKey())
+                    || !original.equals(source) || original.equals(translated)) {
                 return;
             }
-            message.setTranslatedMessage(translated);
-            if (adapter.update(messageId, message)
+            ChatItemMessage current = findMessage(adapter, messageId, original);
+            if (current == null) {
+                return;
+            }
+            current.setTranslatedMessage(translated);
+            if (adapter.update(messageId, current)
                     && mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)) {
-                mFocusedMessage = message;
-                adapter.setFocusedMessage(message);
+                mFocusedMessage = current;
+                adapter.setFocusedMessage(current);
             }
         });
+    }
+
+    private ChatItemMessage findMessage(MessagesListAdapter<ChatItemMessage> adapter,
+                                        String messageId, String original) {
+        for (ChatItemMessage current : adapter.getMessages()) {
+            if (Helpers.equals(messageId, current.getId())
+                    && Helpers.equals(original, current.getOriginalMessage())) {
+                return current;
+            }
+        }
+        return null;
+    }
+
+    private void refreshTranslations() {
+        if (mViewDestroyed || mMessagesAdapter == null || mTranslationManager == null) {
+            return;
+        }
+        boolean enabled = mTranslationManager.isEnabled();
+        boolean showOriginal = mTranslationManager.isCommentOriginalVisible();
+        for (ChatItemMessage message : mMessagesAdapter.getMessages()) {
+            message.setShowOriginal(showOriginal);
+            message.setTranslatedMessage(null);
+            mMessagesAdapter.update(message);
+            if (enabled) {
+                requestTranslation(mMessagesAdapter, message);
+            }
+        }
     }
 
     public void enableTransparent(boolean enable) {
@@ -228,23 +273,35 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     @Override
     public void onDestroyView() {
         mViewDestroyed = true;
-        super.onDestroyView();
+        if (mTranslationManager != null) {
+            mTranslationManager.removeSettingsListener(mTranslationSettingsListener);
+        }
         backupMessages();
+        mMessagesAdapter = null;
+        super.onDestroyView();
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (mCommentsReceiver != null && mFocusedMessage != null) {
+        if (mCommentsReceiver != null) {
             mCommentsReceiver.onFinish(new CommentsBackup(mBackupMessages, mFocusedMessage, mCurrentGroup));
         }
     }
 
     private void backupMessages() {
-        MessagesList messagesList = getView().findViewById(R.id.messagesList);
-
+        if (mMessagesAdapter != null) {
+            mBackupMessages = mMessagesAdapter.getMessages();
+            return;
+        }
+        View view = getView();
+        if (view == null) {
+            return;
+        }
+        MessagesList messagesList = (MessagesList) view.findViewById(R.id.messagesList);
         MessagesListAdapter<ChatItemMessage> adapter = (MessagesListAdapter<ChatItemMessage>) messagesList.getAdapter();
-
-        mBackupMessages = adapter != null ? adapter.getMessages() : null;
+        if (adapter != null) {
+            mBackupMessages = adapter.getMessages();
+        }
     }
 }

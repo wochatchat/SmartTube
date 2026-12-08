@@ -191,6 +191,14 @@ public class ChatItemMessage implements IMessage {
         mText = buildText();
     }
 
+    public void setShowOriginal(boolean showOriginal) {
+        if (mShowOriginal == showOriginal) {
+            return;
+        }
+        mShowOriginal = showOriginal;
+        mText = buildText();
+    }
+
     public void copyTranslationFrom(ChatItemMessage other) {
         if (other == null) {
             return;
