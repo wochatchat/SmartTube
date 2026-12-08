@@ -29,6 +29,7 @@ import java.util.List;
 
 public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFragment {
     private static final String SENDER_ID = CommentsPreferenceDialogFragment.class.getSimpleName();
+    private static final int TRANSLATION_PREFETCH_RADIUS = 2;
     private boolean mIsTransparent;
     private CommentsReceiver mCommentsReceiver;
     private CharSequence mDialogTitle;
@@ -104,7 +105,10 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         adapter.setLoadMoreListener((page, totalItemsCount) -> mCommentsReceiver.onLoadMore(mCurrentGroup));
         adapter.setOnMessageViewClickListener((v, message) -> mCommentsReceiver.onCommentClicked(message.getCommentItem()));
         adapter.setOnMessageViewLongClickListener((v, message) -> mCommentsReceiver.onCommentLongClicked(message.getCommentItem()));
-        adapter.setOnMessageViewFocusListener((view1, message) -> mFocusedMessage = message);
+        adapter.setOnMessageViewFocusListener((view1, message) -> {
+            mFocusedMessage = message;
+            requestFocusedTranslations(adapter, message);
+        });
         messagesList.setAdapter(adapter);
         messagesList.requestFocus(); // hold focus even when there's no messages
         adapter.enableStackFromEnd(true);
@@ -141,6 +145,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                 if (adapter.getItemCount() <= 10 && mCurrentGroup.getNextCommentsKey() != null) {
                     mCommentsReceiver.onLoadMore(mCurrentGroup);
                 }
+                requestFocusedTranslations(adapter, mFocusedMessage);
             }
 
             @Override
@@ -186,11 +191,11 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
 
     private void appendMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
         adapter.addToStart(message, false);
-        requestTranslation(adapter, message);
 
         if (mFocusedMessage == null && IMessage.checkMessage(message)) {
             mFocusedMessage = message;
             adapter.setFocusedMessage(message);
+            requestFocusedTranslations(adapter, message);
         }
     }
 
@@ -203,15 +208,16 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
             message.setShowOriginal(mTranslationManager.isCommentOriginalVisible());
         }
         adapter.update(message);
-        requestTranslation(adapter, message);
 
         if ((mFocusedMessage == null || Helpers.equals(mFocusedMessage.getId(), message.getId())) && IMessage.checkMessage(message)) {
             mFocusedMessage = message;
             adapter.setFocusedMessage(message);
         }
+        requestFocusedTranslations(adapter, mFocusedMessage);
     }
 
-    private void requestTranslation(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
+    private void requestTranslation(MessagesListAdapter<ChatItemMessage> adapter,
+                                    ChatItemMessage message, int priority) {
         if (mTranslationManager == null || !mTranslationManager.isEnabled()
                 || message.getOriginalMessage() == null || message.getOriginalMessage().trim().isEmpty()) {
             return;
@@ -219,8 +225,6 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         final String messageId = message.getId();
         final String original = message.getOriginalMessage();
         final String configuration = mTranslationManager.getConfigurationKey();
-        int priority = mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)
-                ? TranslationManager.PRIORITY_INTERACTIVE : TranslationManager.PRIORITY_VISIBLE;
         mTranslationManager.translate(original, priority, (source, translated, fromCache) -> {
             if (mViewDestroyed || !configuration.equals(mTranslationManager.getConfigurationKey())
                     || !original.equals(source) || original.equals(translated)) {
@@ -237,6 +241,39 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                 adapter.setFocusedMessage(current);
             }
         });
+    }
+
+    private void requestFocusedTranslations(MessagesListAdapter<ChatItemMessage> adapter,
+                                             ChatItemMessage focusedMessage) {
+        if (focusedMessage == null || mTranslationManager == null
+                || !mTranslationManager.isEnabled()) {
+            return;
+        }
+        List<ChatItemMessage> messages = adapter.getMessages();
+        int focusedIndex = messages.indexOf(focusedMessage);
+        if (focusedIndex < 0) {
+            focusedIndex = findMessageIndex(messages, focusedMessage.getId());
+        }
+        if (focusedIndex < 0) {
+            requestTranslation(adapter, focusedMessage, TranslationManager.PRIORITY_INTERACTIVE);
+            return;
+        }
+        int first = Math.max(0, focusedIndex - TRANSLATION_PREFETCH_RADIUS);
+        int last = Math.min(messages.size() - 1, focusedIndex + TRANSLATION_PREFETCH_RADIUS);
+        for (int i = first; i <= last; i++) {
+            requestTranslation(adapter, messages.get(i),
+                    i == focusedIndex ? TranslationManager.PRIORITY_INTERACTIVE
+                            : TranslationManager.PRIORITY_PREFETCH);
+        }
+    }
+
+    private static int findMessageIndex(List<ChatItemMessage> messages, String messageId) {
+        for (int i = 0; i < messages.size(); i++) {
+            if (Helpers.equals(messageId, messages.get(i).getId())) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private ChatItemMessage findMessage(MessagesListAdapter<ChatItemMessage> adapter,
@@ -260,9 +297,9 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
             message.setShowOriginal(showOriginal);
             message.setTranslatedMessage(null);
             mMessagesAdapter.update(message);
-            if (enabled) {
-                requestTranslation(mMessagesAdapter, message);
-            }
+        }
+        if (enabled) {
+            requestFocusedTranslations(mMessagesAdapter, mFocusedMessage);
         }
     }
 
