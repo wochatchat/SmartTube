@@ -29,6 +29,8 @@
     <string name="translation_provider">翻译服务</string>
     <string name="translation_provider_google">Google</string>
     <string name="translation_provider_microsoft">Microsoft Edge</string>
+    <string name="translation_provider_volcengine">火山（实验性）</string>
+    <string name="translation_provider_google2">Google2 HTML（实验性）</string>
     <string name="translation_health">服务状态：%s</string>
     <string name="translation_health_unknown">未知</string>
     <string name="translation_health_ok">可用</string>

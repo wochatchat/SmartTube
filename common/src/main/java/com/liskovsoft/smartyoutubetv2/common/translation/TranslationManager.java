@@ -49,6 +49,8 @@ public final class TranslationManager {
 
     public static final int ENGINE_GOOGLE = 0;
     public static final int ENGINE_MICROSOFT = 1;
+    public static final int ENGINE_VOLCENGINE = 2;
+    public static final int ENGINE_GOOGLE2 = 3;
     public static final int PRIORITY_BACKGROUND = 10;
     public static final int PRIORITY_PREFETCH = 30;
     public static final int PRIORITY_VISIBLE = 60;
@@ -59,6 +61,8 @@ public final class TranslationManager {
     private final SharedPreferences mPrefs;
     private final TranslationEngine mGoogle;
     private final TranslationEngine mMicrosoft;
+    private final TranslationEngine mVolcengine;
+    private final TranslationEngine mGoogle2;
     private final TranslationCache mCache;
     private static final class TranslationTask implements Runnable, Comparable<TranslationTask> {
         private final int priority;
@@ -105,6 +109,8 @@ public final class TranslationManager {
                 .build();
         mGoogle = new GoogleFreeEngine(client);
         mMicrosoft = new MicrosoftTranslateEngine(client);
+        mVolcengine = new VolcengineTranslateEngine(client);
+        mGoogle2 = new Google2TranslateEngine(client);
         mCache = new TranslationCache(appContext);
     }
 
@@ -177,11 +183,15 @@ public final class TranslationManager {
 
     public int getEngine() {
         int value = mPrefs.getInt(KEY_ENGINE, ENGINE_GOOGLE);
-        return value == ENGINE_MICROSOFT ? ENGINE_MICROSOFT : ENGINE_GOOGLE;
+        if (value == ENGINE_MICROSOFT || value == ENGINE_VOLCENGINE || value == ENGINE_GOOGLE2) {
+            return value;
+        }
+        return ENGINE_GOOGLE;
     }
 
     public void setEngine(int engine) {
-        int normalized = engine == ENGINE_MICROSOFT ? ENGINE_MICROSOFT : ENGINE_GOOGLE;
+        int normalized = engine == ENGINE_MICROSOFT || engine == ENGINE_VOLCENGINE
+                || engine == ENGINE_GOOGLE2 ? engine : ENGINE_GOOGLE;
         if (getEngine() == normalized) {
             return;
         }
@@ -413,7 +423,16 @@ public final class TranslationManager {
 
     @NonNull
     private TranslationEngine engine() {
-        return getEngine() == ENGINE_MICROSOFT ? mMicrosoft : mGoogle;
+        switch (getEngine()) {
+            case ENGINE_MICROSOFT:
+                return mMicrosoft;
+            case ENGINE_VOLCENGINE:
+                return mVolcengine;
+            case ENGINE_GOOGLE2:
+                return mGoogle2;
+            default:
+                return mGoogle;
+        }
     }
 
     private void recordHealth(@NonNull TranslationEngine engine, boolean success) {

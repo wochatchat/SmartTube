@@ -46,6 +46,38 @@ public class TranslationEngineProtocolTest {
     }
 
     @Test
+    public void volcengineParsesTranslationAndMapsSimplifiedChinese() throws Exception {
+        assertEquals("你好", VolcengineTranslateEngine.parseResponse(
+                "{\"base_resp\":{\"status_code\":0},\"translation\":\"你好\"}"));
+        assertEquals("zh", VolcengineTranslateEngine.targetCode("zh-CN"));
+        assertEquals("en", VolcengineTranslateEngine.targetCode("en"));
+    }
+
+    @Test
+    public void volcengineRejectsProviderError() {
+        assertThrowsIOException(() -> VolcengineTranslateEngine.parseResponse(
+                "{\"base_resp\":{\"status_code\":1001},\"translation\":\"\"}"));
+    }
+
+    @Test
+    public void google2PreservesLineBreaksAndProtectedTokens() throws Exception {
+        List<String> originals = Arrays.asList("Hello\nSee https://example.com at 1:23");
+        String response = "[[\"你好<br>查看 <i0>__NEWTUBE_SPAN_0__</i0> 在 "
+                + "<i1>__NEWTUBE_SPAN_1__</i1>\"],[\"en\"]]";
+        assertEquals(Arrays.asList("你好\n查看 https://example.com 在 1:23"),
+                Google2TranslateEngine.parseResponse(response, originals));
+        assertEquals("zh-CN", Google2TranslateEngine.googleTarget("zh_CN"));
+        assertEquals("zh-TW", Google2TranslateEngine.googleTarget("zh-TW"));
+    }
+
+    @Test
+    public void google2RejectsChangedProtectedTokens() {
+        List<String> originals = Arrays.asList("See https://example.com");
+        assertThrowsIOException(() -> Google2TranslateEngine.parseResponse(
+                "[[\"查看\"],[\"en\"]]", originals));
+    }
+
+    @Test
     public void managerSplitsLongTextAtReadableBoundary() {
         String value = repeat("word ", 1000);
         List<String> parts = TranslationManager.splitText(value);

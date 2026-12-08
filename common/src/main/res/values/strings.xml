@@ -29,6 +29,8 @@
     <string name="translation_provider">Provider</string>
     <string name="translation_provider_google">Google</string>
     <string name="translation_provider_microsoft">Microsoft Edge</string>
+    <string name="translation_provider_volcengine">Volcengine (experimental)</string>
+    <string name="translation_provider_google2">Google2 HTML (experimental)</string>
     <string name="translation_health">Provider status: %s</string>
     <string name="translation_health_unknown">Unknown</string>
     <string name="translation_health_ok">Available</string>

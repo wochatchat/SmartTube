@@ -30,7 +30,7 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Compile and test Round 1
+      - name: Compile and test translation providers
         run: |
           chmod +x gradlew
           ./gradlew lintStbetaRelease :common:testStbetaDebugUnitTest --tests 'com.liskovsoft.smartyoutubetv2.common.translation.TranslationEngineProtocolTest' assembleStbetaRelease --no-daemon

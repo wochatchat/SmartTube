@@ -81,6 +81,14 @@ public class TranslationSettingsPresenter extends BasePresenter<Void> {
                 getContext().getString(R.string.translation_provider_microsoft),
                 option -> mTranslationManager.setEngine(TranslationManager.ENGINE_MICROSOFT),
                 mTranslationManager.getEngine() == TranslationManager.ENGINE_MICROSOFT));
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.translation_provider_volcengine),
+                option -> mTranslationManager.setEngine(TranslationManager.ENGINE_VOLCENGINE),
+                mTranslationManager.getEngine() == TranslationManager.ENGINE_VOLCENGINE));
+        options.add(UiOptionItem.from(
+                getContext().getString(R.string.translation_provider_google2),
+                option -> mTranslationManager.setEngine(TranslationManager.ENGINE_GOOGLE2),
+                mTranslationManager.getEngine() == TranslationManager.ENGINE_GOOGLE2));
         return options;
     }
 
