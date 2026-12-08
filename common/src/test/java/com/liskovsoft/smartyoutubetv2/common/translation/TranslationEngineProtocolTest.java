@@ -51,7 +51,7 @@ public class TranslationEngineProtocolTest {
         List<String> parts = TranslationManager.splitText(value);
         assertEquals(value, join(parts));
         for (String part : parts) {
-            assertTrue(part.length() <= 4501);
+            assertTrue(part.length() <= 4500);
         }
     }
 

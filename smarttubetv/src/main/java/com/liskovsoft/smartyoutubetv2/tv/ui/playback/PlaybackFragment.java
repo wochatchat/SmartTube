@@ -128,6 +128,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private String mSelectedVideoId;
     private String mDisplayedTitle;
     private String mDisplayedTitleKey;
+    private TranslationManager mTranslationManager;
+    private final TranslationManager.SettingsListener mTranslationSettingsListener = this::refreshTranslatedTitle;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -145,6 +147,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         mPlaybackPresenter = PlaybackPresenter.instance(getContext());
         mPlaybackPresenter.setView(this);
+        mTranslationManager = TranslationManager.instance(getContext());
+        mTranslationManager.addSettingsListener(mTranslationSettingsListener);
         mExoPlayerController = new ExoPlayerController(getContext(), mPlaybackPresenter);
 
         // Fix open previous video
@@ -507,6 +511,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mIsUIAnimationsEnabled = getPlayerTweaksData().isUIAnimationsEnabled();
 
         mExoPlayerController.setPlayerView(mPlayerGlue);
+        if (getVideo() != null) {
+            refreshTranslatedTitle();
+        }
     }
 
     private void createSubtitleManager() {
@@ -842,7 +849,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     public void setVideo(Video video) {
         mExoPlayerController.setVideo(video);
         mDisplayedTitle = video != null ? video.getTitleFull() : null;
-        mDisplayedTitleKey = video != null ? video.videoId + "\n" + video.getTitleFull() : null;
+        mDisplayedTitleKey = video != null ? titleKey(video, mTranslationManager != null
+                ? mTranslationManager.getConfigurationKey() : "") : null;
 
         if (mPlayerGlue != null && video != null) {
             // Preserve player formatting and show the original immediately.
@@ -858,7 +866,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (original == null || original.trim().isEmpty()) {
             return;
         }
-        final String key = video.videoId + "\n" + original;
+        final String configuration = mTranslationManager != null
+                ? mTranslationManager.getConfigurationKey() : "";
+        final String key = titleKey(video, configuration);
         TranslationManager.instance(getContext()).translate(original, TranslationManager.PRIORITY_INTERACTIVE,
                 (source, translated, fromCache) -> {
                     if (key.equals(mDisplayedTitleKey) && getVideo() != null && mPlayerGlue != null) {
@@ -871,8 +881,32 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                 });
     }
 
+    private void refreshTranslatedTitle() {
+        Video video = getVideo();
+        if (video == null) {
+            return;
+        }
+        String configuration = mTranslationManager != null
+                ? mTranslationManager.getConfigurationKey() : "";
+        mDisplayedTitle = video.getTitleFull();
+        mDisplayedTitleKey = titleKey(video, configuration);
+        if (mPlayerGlue != null) {
+            mPlayerGlue.setTitle(mDisplayedTitle != null ? mDisplayedTitle : "...");
+            requestTranslatedTitle(video);
+            if (mMediaSessionConnector != null) {
+                mMediaSessionConnector.invalidateMediaSessionMetadata();
+            }
+        }
+    }
+
+    private static String titleKey(Video video, String configuration) {
+        return video.videoId + "\n" + video.getTitleFull() + "\n" + configuration;
+    }
+
     private String getDisplayedTitle(Video video) {
-        if (video != null && (video.videoId + "\n" + video.getTitleFull()).equals(mDisplayedTitleKey)
+        String configuration = mTranslationManager != null
+                ? mTranslationManager.getConfigurationKey() : "";
+        if (video != null && titleKey(video, configuration).equals(mDisplayedTitleKey)
                 && mDisplayedTitle != null) {
             return mDisplayedTitle;
         }
@@ -1197,6 +1231,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void onDestroy() {
+        if (mTranslationManager != null) {
+            mTranslationManager.removeSettingsListener(mTranslationSettingsListener);
+        }
         super.onDestroy();
 
         Log.d(TAG, "Destroying PlaybackFragment...");

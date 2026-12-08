@@ -30,6 +30,12 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.GridFragmentHelper;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.complexcardview.ComplexImageCardView;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
 /*
  * A CardPresenter is used to generate Views and bind Objects to them on demand.
  * It contains an Image CardView
@@ -44,10 +50,29 @@ public class VideoCardPresenter extends LongClickPresenter {
     private int mThumbQuality;
     private int mWidth;
     private int mHeight;
+    private TranslationManager mTranslationManager;
+    private final Map<ComplexImageCardView, Binding> mTranslationBindings = new WeakHashMap<>();
+    private final TranslationManager.SettingsListener mTranslationSettingsListener = this::refreshTranslations;
+
+    private static final class Binding {
+        private final WeakReference<ComplexImageCardView> view;
+        private final String videoKey;
+        private final String originalTitle;
+
+        Binding(ComplexImageCardView view, String videoKey, String originalTitle) {
+            this.view = new WeakReference<>(view);
+            this.videoKey = videoKey;
+            this.originalTitle = originalTitle;
+        }
+    }
 
     @Override
     public ViewHolder onCreateViewHolder(ViewGroup parent) {
         Context context = parent.getContext();
+        if (mTranslationManager == null) {
+            mTranslationManager = TranslationManager.instance(context);
+            mTranslationManager.addSettingsListener(mTranslationSettingsListener);
+        }
 
         mDefaultBackgroundColor =
             ContextCompat.getColor(context, Helpers.getThemeAttr(context, R.attr.cardDefaultBackground));
@@ -128,19 +153,9 @@ public class VideoCardPresenter extends LongClickPresenter {
 
         final String originalTitle = video.getTitle();
         final String videoKey = video.videoId != null ? video.videoId : String.valueOf(video.getId());
-        cardView.setTag(R.id.translation_binding, videoKey + "\n" + originalTitle);
         cardView.setTitleText(originalTitle);
         cardView.setContentText(video.getSecondTitle());
-
-        if (originalTitle != null && !originalTitle.trim().isEmpty()) {
-            TranslationManager.instance(context).translate(originalTitle, TranslationManager.PRIORITY_VISIBLE,
-                    (original, translated, fromCache) -> {
-                        Object binding = cardView.getTag(R.id.translation_binding);
-                        if ((videoKey + "\n" + original).equals(binding)) {
-                            cardView.setTitleText(translated);
-                        }
-                    });
-        }
+        bindTranslation(cardView, videoKey, originalTitle);
         // Count progress that very close to zero. E.g. when user closed video immediately.
         cardView.setProgress(video.percentWatched > 0 && video.percentWatched < 1 ? 1 : Math.round(video.percentWatched));
         cardView.setBadgeText(
@@ -187,12 +202,58 @@ public class VideoCardPresenter extends LongClickPresenter {
                 .into(cardView.getMainImageView());
     }
 
+    private void bindTranslation(ComplexImageCardView cardView, String videoKey, String originalTitle) {
+        TranslationManager manager = mTranslationManager;
+        if (manager == null) {
+            return;
+        }
+        Binding binding = new Binding(cardView, videoKey, originalTitle);
+        synchronized (mTranslationBindings) {
+            mTranslationBindings.put(cardView, binding);
+        }
+        cardView.setTag(R.id.translation_binding,
+                manager.getConfigurationKey() + "\n" + videoKey + "\n" + originalTitle);
+        if (originalTitle == null || originalTitle.trim().isEmpty()) {
+            return;
+        }
+        manager.translate(originalTitle, TranslationManager.PRIORITY_VISIBLE,
+                (original, translated, fromCache) -> {
+                    Object currentTag = cardView.getTag(R.id.translation_binding);
+                    String expected = manager.getConfigurationKey()
+                            + "\n" + videoKey + "\n" + original;
+                    if (expected.equals(currentTag)) {
+                        cardView.setTitleText(translated);
+                    }
+                });
+    }
+
+    private void refreshTranslations() {
+        TranslationManager manager = mTranslationManager;
+        if (manager == null) {
+            return;
+        }
+        List<Binding> bindings;
+        synchronized (mTranslationBindings) {
+            bindings = new ArrayList<>(mTranslationBindings.values());
+        }
+        for (Binding binding : bindings) {
+            ComplexImageCardView cardView = binding.view.get();
+            if (cardView != null) {
+                cardView.setTitleText(binding.originalTitle);
+                bindTranslation(cardView, binding.videoKey, binding.originalTitle);
+            }
+        }
+    }
+
     @Override
     public void onUnbindViewHolder(Presenter.ViewHolder viewHolder) {
         super.onUnbindViewHolder(viewHolder);
 
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
         cardView.setTag(R.id.translation_binding, null);
+        synchronized (mTranslationBindings) {
+            mTranslationBindings.remove(cardView);
+        }
 
         // Remove references to images so that the garbage collector can free up memory.
         cardView.setBadgeImage(null);

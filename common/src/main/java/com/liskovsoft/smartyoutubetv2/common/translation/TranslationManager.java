@@ -9,9 +9,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,6 +32,10 @@ public final class TranslationManager {
 
     public interface BatchCallback {
         void onResult(@NonNull List<String> originals, @NonNull List<String> translated);
+    }
+
+    public interface SettingsListener {
+        void onTranslationSettingsChanged();
     }
 
     private static final String PREFS = "smarttube_translation";
@@ -85,7 +91,9 @@ public final class TranslationManager {
             });
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final AtomicLong mSequence = new AtomicLong();
+    private final AtomicLong mConfigurationRevision = new AtomicLong();
     private final Map<String, List<Callback>> mPending = new HashMap<>();
+    private final List<WeakReference<SettingsListener>> mSettingsListeners = new ArrayList<>();
 
     private TranslationManager(@NonNull Context context) {
         Context appContext = context.getApplicationContext();
@@ -119,8 +127,20 @@ public final class TranslationManager {
         return mPrefs.getBoolean(KEY_ENABLED, false);
     }
 
+    /** Identifies the provider, target language, and enabled state for UI callback validation. */
+    @NonNull
+    public String getConfigurationKey() {
+        return (isEnabled() ? "enabled" : "disabled") + "\n"
+                + engine().id() + "\n" + getTargetLanguage() + "\n"
+                + mConfigurationRevision.get();
+    }
+
     public void setEnabled(boolean enabled) {
+        if (isEnabled() == enabled) {
+            return;
+        }
         mPrefs.edit().putBoolean(KEY_ENABLED, enabled).apply();
+        notifySettingsChanged();
     }
 
     public boolean isCommentOriginalVisible() {
@@ -128,7 +148,11 @@ public final class TranslationManager {
     }
 
     public void setCommentOriginalVisible(boolean visible) {
+        if (isCommentOriginalVisible() == visible) {
+            return;
+        }
         mPrefs.edit().putBoolean(KEY_COMMENT_ORIGINAL, visible).apply();
+        notifySettingsChanged();
     }
 
     @NonNull
@@ -143,7 +167,12 @@ public final class TranslationManager {
     }
 
     public void setTargetLanguage(@NonNull String language) {
-        mPrefs.edit().putString(KEY_TARGET, normalizeLanguage(language)).apply();
+        String normalized = normalizeLanguage(language);
+        if (normalized.equals(getTargetLanguageSetting())) {
+            return;
+        }
+        mPrefs.edit().putString(KEY_TARGET, normalized).apply();
+        notifySettingsChanged();
     }
 
     public int getEngine() {
@@ -152,7 +181,58 @@ public final class TranslationManager {
     }
 
     public void setEngine(int engine) {
-        mPrefs.edit().putInt(KEY_ENGINE, engine == ENGINE_MICROSOFT ? ENGINE_MICROSOFT : ENGINE_GOOGLE).apply();
+        int normalized = engine == ENGINE_MICROSOFT ? ENGINE_MICROSOFT : ENGINE_GOOGLE;
+        if (getEngine() == normalized) {
+            return;
+        }
+        mPrefs.edit().putInt(KEY_ENGINE, normalized).apply();
+        notifySettingsChanged();
+    }
+
+    public void addSettingsListener(@NonNull SettingsListener listener) {
+        synchronized (mSettingsListeners) {
+            for (WeakReference<SettingsListener> reference : mSettingsListeners) {
+                if (reference.get() == listener) {
+                    return;
+                }
+            }
+            mSettingsListeners.add(new WeakReference<>(listener));
+        }
+    }
+
+    public void removeSettingsListener(@NonNull SettingsListener listener) {
+        synchronized (mSettingsListeners) {
+            Iterator<WeakReference<SettingsListener>> iterator = mSettingsListeners.iterator();
+            while (iterator.hasNext()) {
+                SettingsListener current = iterator.next().get();
+                if (current == null || current == listener) {
+                    iterator.remove();
+                }
+            }
+        }
+    }
+
+    private void notifySettingsChanged() {
+        mConfigurationRevision.incrementAndGet();
+        List<SettingsListener> listeners = new ArrayList<>();
+        synchronized (mSettingsListeners) {
+            Iterator<WeakReference<SettingsListener>> iterator = mSettingsListeners.iterator();
+            while (iterator.hasNext()) {
+                SettingsListener listener = iterator.next().get();
+                if (listener == null) {
+                    iterator.remove();
+                } else {
+                    listeners.add(listener);
+                }
+            }
+        }
+        if (!listeners.isEmpty()) {
+            mMain.post(() -> {
+                for (SettingsListener listener : listeners) {
+                    listener.onTranslationSettingsChanged();
+                }
+            });
+        }
     }
 
     @NonNull
@@ -191,16 +271,21 @@ public final class TranslationManager {
     }
 
     public void translate(@NonNull String original, int priority, @NonNull Callback callback) {
+        final String configuration = getConfigurationKey();
         if (!isEnabled() || original.trim().isEmpty()) {
-            callback.onResult(original, original, true);
+            mMain.post(() -> callback.onResult(original, original, true));
             return;
         }
         final TranslationEngine engine = engine();
         final String target = getTargetLanguage();
-        final String key = engine.id() + "\n" + target + "\n" + original;
+        final String key = configuration + "\n" + original;
         String cached = mCache.getMemory(engine.id(), target, original);
         if (cached != null) {
-            callback.onResult(original, cached, true);
+            final String cachedValue = cached;
+            mMain.post(() -> {
+                boolean currentConfiguration = configuration.equals(getConfigurationKey());
+                callback.onResult(original, currentConfiguration ? cachedValue : original, currentConfiguration);
+            });
             return;
         }
         synchronized (mPending) {
@@ -220,7 +305,8 @@ public final class TranslationManager {
                 result = original;
                 try {
                     List<String> values = translateChunk(engine, Collections.singletonList(original), target);
-                    if (values.size() == 1 && values.get(0) != null && !values.get(0).isEmpty()) {
+                    if (values.size() == 1 && values.get(0) != null
+                            && !values.get(0).trim().isEmpty()) {
                         result = values.get(0);
                         mCache.put(engine.id(), target, original, result);
                         recordHealth(engine, true);
@@ -241,8 +327,11 @@ public final class TranslationManager {
                 if (callbacks == null) {
                     return;
                 }
+                boolean currentConfiguration = configuration.equals(getConfigurationKey());
+                String value = currentConfiguration ? translated : original;
+                boolean resultFromCache = currentConfiguration && cachedResult;
                 for (Callback item : callbacks) {
-                    item.onResult(original, translated, cachedResult);
+                    item.onResult(original, value, resultFromCache);
                 }
             });
         });
@@ -253,13 +342,14 @@ public final class TranslationManager {
     }
 
     public void translate(@NonNull List<String> originals, int priority, @NonNull BatchCallback callback) {
-        if (!isEnabled() || originals.isEmpty()) {
-            callback.onResult(originals, originals);
+        final List<String> input = new ArrayList<>(originals);
+        final String configuration = getConfigurationKey();
+        if (!isEnabled() || input.isEmpty()) {
+            mMain.post(() -> callback.onResult(input, input));
             return;
         }
         final TranslationEngine engine = engine();
         final String target = getTargetLanguage();
-        final List<String> input = new ArrayList<>(originals);
         submit(priority, () -> {
             List<String> result = new ArrayList<>(Collections.nCopies(input.size(), (String) null));
             List<String> misses = new ArrayList<>();
@@ -284,8 +374,14 @@ public final class TranslationManager {
                     if (translated.size() != chunk.size()) {
                         throw new IOException("translation batch size mismatch");
                     }
+                    for (String value : translated) {
+                        if (value == null || value.trim().isEmpty()) {
+                            throw new IOException("translation batch contains empty text");
+                        }
+                    }
                     recordHealth(engine, true);
                 } catch (IOException | RuntimeException error) {
+                    translated = null;
                     recordHealth(engine, false);
                 }
                 for (int i = 0; i < chunk.size(); i++) {
@@ -305,7 +401,9 @@ public final class TranslationManager {
                 }
             }
             final List<String> completed = result;
-            mMain.post(() -> callback.onResult(input, completed));
+            mMain.post(() -> callback.onResult(
+                    input,
+                    configuration.equals(getConfigurationKey()) ? completed : input));
         });
     }
 
@@ -333,9 +431,22 @@ public final class TranslationManager {
             expanded.addAll(parts);
             counts.add(parts.size());
         }
-        List<String> translated = engine.translate(expanded, target);
-        if (translated.size() != expanded.size()) {
-            throw new IOException("translation response size mismatch");
+        List<String> translated = new ArrayList<>(expanded.size());
+        int requestStart = 0;
+        while (requestStart < expanded.size()) {
+            int requestEnd = chunkEnd(expanded, requestStart);
+            List<String> request = expanded.subList(requestStart, requestEnd);
+            List<String> response = engine.translate(request, target);
+            if (response.size() != request.size()) {
+                throw new IOException("translation response size mismatch");
+            }
+            for (String value : response) {
+                if (value == null || value.trim().isEmpty()) {
+                    throw new IOException("translation response contains empty text");
+                }
+            }
+            translated.addAll(response);
+            requestStart = requestEnd;
         }
         List<String> result = new ArrayList<>(values.size());
         int offset = 0;
@@ -359,9 +470,9 @@ public final class TranslationManager {
         while (start < value.length()) {
             int end = Math.min(value.length(), start + MAX_TEXT_CHARS);
             if (end < value.length()) {
-                int split = value.lastIndexOf('\n', end);
+                int split = value.lastIndexOf('\n', end - 1);
                 if (split <= start + MAX_TEXT_CHARS / 2) {
-                    split = value.lastIndexOf(' ', end);
+                    split = value.lastIndexOf(' ', end - 1);
                 }
                 if (split > start + MAX_TEXT_CHARS / 2) {
                     end = split + 1;
