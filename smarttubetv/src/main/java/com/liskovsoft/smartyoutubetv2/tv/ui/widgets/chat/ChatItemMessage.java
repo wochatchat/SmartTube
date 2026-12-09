@@ -228,6 +228,11 @@ public class ChatItemMessage implements IMessage {
         mText = buildText();
     }
 
+    /** Splits one full-comment translation back into the original TV part count. */
+    public static List<String> splitTranslatedMessage(String translated, int[] sourcePartLengths) {
+        return TranslationTextSplitter.splitBySourceLengths(translated, sourcePartLengths);
+    }
+
     @Override
     public String getId() {
         return mId;
