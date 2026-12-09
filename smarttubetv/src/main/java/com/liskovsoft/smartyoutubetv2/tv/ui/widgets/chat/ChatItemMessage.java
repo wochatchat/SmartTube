@@ -8,6 +8,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.translation.TranslationManager;
+import com.liskovsoft.smartyoutubetv2.common.translation.TranslationTextSplitter;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
@@ -22,13 +23,17 @@ public class ChatItemMessage implements IMessage {
     private static final int MAX_LENGTH = 700;
     private static final int LINE_LENGTH = 30;
     private String mId;
+    private String mCommentId;
     private CharSequence mText;
     private ChatItemAuthor mAuthor;
     private Date mCreatedAt;
     private CommentItem mCommentItem;
     private CharSequence mHeader;
     private String mOriginalMessage;
+    private String mTranslationSource;
     private String mTranslatedMessage;
+    private int mTranslationPartIndex;
+    private int[] mTranslationPartLengths = new int[]{0};
     private boolean mShowOriginal;
 
     public static ChatItemMessage from(ChatItem chatItem) {
@@ -44,9 +49,48 @@ public class ChatItemMessage implements IMessage {
     }
 
     public static ChatItemMessage from(Context context, CommentItem commentItem) {
+        String source = commentItem != null ? commentItem.getMessage() : null;
+        return fromPart(context, commentItem, source, source, 0, new int[]{
+                source != null ? source.length() : 0
+        });
+    }
+
+    public static List<ChatItemMessage> fromSplit(Context context, CommentItem commentItem) {
+        if (!shouldSplit(commentItem)) {
+            return Collections.singletonList(from(context, commentItem));
+        }
+
+        String source = commentItem.getMessage();
+        List<String> parts = TranslationTextSplitter.splitForDisplay(source,
+                Math.max(LINE_LENGTH, getRealMaxLen(source)));
+        int[] partLengths = new int[parts.size()];
+        for (int i = 0; i < parts.size(); i++) {
+            partLengths[i] = parts.get(i).length();
+        }
+
+        List<ChatItemMessage> result = new ArrayList<>();
+        for (int i = 0; i < parts.size(); i++) {
+            result.add(fromPart(context, commentItem,
+                    decoratePart(parts.get(i), i, parts.size()), source, i, partLengths));
+        }
+        return result;
+    }
+
+    private static ChatItemMessage fromPart(Context context, CommentItem commentItem,
+                                            String displayMessage, String translationSource,
+                                            int partIndex, int[] partLengths) {
         ChatItemMessage message = new ChatItemMessage();
-        message.mId = commentItem.getId();
-        if (commentItem.getMessage() != null && !commentItem.getMessage().trim().isEmpty()) {
+        String commentId = stableCommentId(commentItem);
+        message.mId = partLengths.length > 1 ? commentId + ":part:" + partIndex : commentId;
+        message.mCommentId = commentId;
+        message.mTranslationSource = translationSource != null ? translationSource : displayMessage;
+        message.mTranslationPartIndex = partIndex;
+        message.mTranslationPartLengths = partLengths.clone();
+
+        if (commentItem == null) {
+            return message;
+        }
+        if (displayMessage != null && !displayMessage.trim().isEmpty()) {
             CharSequence header = ServiceHelper.combineItems(
                     " " + Video.TERTIARY_TEXT_DELIM + " ",
                     commentItem.getAuthorName(),
@@ -55,72 +99,32 @@ public class ChatItemMessage implements IMessage {
                     commentItem.getReplyCount(),
                     commentItem.isLiked() ? String.format("(%s)", context.getString(R.string.you_liked)) : null);
             message.mHeader = Utils.bold(header);
-            message.mOriginalMessage = commentItem.getMessage();
+            message.mOriginalMessage = displayMessage;
             message.mShowOriginal = TranslationManager.instance(context).isCommentOriginalVisible();
             message.mText = message.buildText();
         }
         message.mAuthor = ChatItemAuthor.from(commentItem);
         message.mCreatedAt = new Date();
         message.mCommentItem = commentItem;
-
         return message;
     }
 
-    public static List<ChatItemMessage> fromSplit(Context context, CommentItem commentItem) {
-        if (shouldSplit(commentItem)) {
-            List<String> comments = Helpers.splitStringBySize(commentItem.getMessage(), getRealMaxLen(commentItem.getMessage()));
-            List<ChatItemMessage> result = new ArrayList<>();
-            for (int i = 0; i < comments.size(); i++) {
-                String prefix = i > 0 ? "..." : "";
-                String postfix = i < (comments.size() - 1) ? "..." : "";
-                String comment = prefix + comments.get(i) + postfix;
-                result.add(from(context, new CommentItem() {
-                    public String getId() {
-                        return String.valueOf(comment.hashCode());
-                    }
-
-                    public String getMessage() {
-                        return comment;
-                    }
-
-                    public String getAuthorName() {
-                        return commentItem.getAuthorName();
-                    }
-
-                    public String getAuthorPhoto() {
-                        return commentItem.getAuthorPhoto();
-                    }
-
-                    public String getPublishedDate() {
-                        return commentItem.getPublishedDate();
-                    }
-
-                    public String getNestedCommentsKey() {
-                        return commentItem.getNestedCommentsKey();
-                    }
-
-                    public boolean isLiked() {
-                        return commentItem.isLiked();
-                    }
-
-                    public String getLikeCount() {
-                        return commentItem.getLikeCount();
-                    }
-
-                    public String getReplyCount() {
-                        return commentItem.getReplyCount();
-                    }
-
-                    @Override
-                    public boolean isEmpty() {
-                        return commentItem.isEmpty();
-                    }
-                }));
-            }
-            return result;
+    private static String stableCommentId(CommentItem commentItem) {
+        if (commentItem == null) {
+            return "comment:unknown";
         }
+        String id = commentItem.getId();
+        if (id != null && !id.trim().isEmpty()) {
+            return id;
+        }
+        String fallback = String.valueOf(commentItem.getAuthorName()) + "\n"
+                + String.valueOf(commentItem.getPublishedDate()) + "\n"
+                + String.valueOf(commentItem.getMessage());
+        return "comment:" + Integer.toHexString(fallback.hashCode());
+    }
 
-        return Collections.singletonList(from(context, commentItem));
+    public static String decoratePart(String value, int index, int count) {
+        return (index > 0 ? "..." : "") + value + (index < count - 1 ? "..." : "");
     }
 
     public static boolean shouldSplit(CommentItem commentItem) {
@@ -162,7 +166,7 @@ public class ChatItemMessage implements IMessage {
             fakeCount += Math.max(part.length(), LINE_LENGTH);
 
             if (fakeCount > MAX_LENGTH) {
-                return realCount;
+                return Math.max(1, realCount);
             }
         }
 
@@ -184,6 +188,22 @@ public class ChatItemMessage implements IMessage {
 
     public String getOriginalMessage() {
         return mOriginalMessage;
+    }
+
+    public String getCommentId() {
+        return mCommentId;
+    }
+
+    public String getTranslationSource() {
+        return mTranslationSource;
+    }
+
+    public int getTranslationPartIndex() {
+        return mTranslationPartIndex;
+    }
+
+    public int[] getTranslationPartLengths() {
+        return mTranslationPartLengths.clone();
     }
 
     public void setTranslatedMessage(String translatedMessage) {

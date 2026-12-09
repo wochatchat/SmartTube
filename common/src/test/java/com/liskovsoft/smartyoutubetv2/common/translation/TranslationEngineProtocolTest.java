@@ -88,8 +88,45 @@ public class TranslationEngineProtocolTest {
     }
 
     @Test
+    public void splitterPreservesCommentWhitespaceAndEmoji() {
+        String value = "alpha  beta\n\ngamma 😀 delta";
+        List<String> parts = TranslationTextSplitter.splitForDisplay(value, 8);
+        assertTrue(parts.size() > 1);
+        assertEquals(value, join(parts));
+        for (String part : parts) {
+            assertTrue(hasWellFormedSurrogates(part));
+        }
+    }
+
+    @Test
+    public void splitterMapsTranslatedTextToSourceParts() {
+        String translated = "这是 一段译文\n继续这里";
+        List<String> parts = TranslationTextSplitter.splitBySourceLengths(
+                translated, new int[]{5, 4, 3});
+        assertEquals(3, parts.size());
+        assertEquals(translated, join(parts));
+        for (String part : parts) {
+            assertTrue(hasWellFormedSurrogates(part));
+        }
+    }
+
+    @Test
     public void managerNormalizesLocaleSeparators() {
         assertEquals("zh-CN", TranslationManager.normalizeLanguage(" zh_CN "));
+    }
+
+    private static boolean hasWellFormedSurrogates(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            if (Character.isHighSurrogate(current)) {
+                if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(++i))) {
+                    return false;
+                }
+            } else if (Character.isLowSurrogate(current)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String repeat(String value, int count) {

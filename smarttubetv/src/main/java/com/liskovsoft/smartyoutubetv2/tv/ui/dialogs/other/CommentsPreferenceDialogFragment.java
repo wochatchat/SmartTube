@@ -25,7 +25,10 @@ import com.stfalcon.chatkit.commons.models.IMessage;
 import com.stfalcon.chatkit.messages.MessagesList;
 import com.stfalcon.chatkit.messages.MessagesListAdapter;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFragment {
     private static final String SENDER_ID = CommentsPreferenceDialogFragment.class.getSimpleName();
@@ -163,7 +166,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
 
             @Override
             public void onSync(CommentItem commentItem) {
-                syncMessage(adapter, ChatItemMessage.from(view.getContext(), commentItem));
+                syncMessages(adapter, view.getContext(), commentItem);
             }
         });
 
@@ -199,48 +202,95 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         }
     }
 
-    private void syncMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
-        ChatItemMessage current = findMessage(adapter, message.getId(), message.getOriginalMessage());
-        if (current != null) {
-            message.copyTranslationFrom(current);
+    private void syncMessages(MessagesListAdapter<ChatItemMessage> adapter,
+                               android.content.Context context, CommentItem commentItem) {
+        List<ChatItemMessage> updatedMessages = ChatItemMessage.fromSplit(context, commentItem);
+        if (updatedMessages.isEmpty()) {
+            return;
         }
-        if (mTranslationManager != null) {
-            message.setShowOriginal(mTranslationManager.isCommentOriginalVisible());
-        }
-        adapter.update(message);
+        Set<String> updatedIds = new HashSet<>();
+        String commentId = updatedMessages.get(0).getCommentId();
+        String focusedId = mFocusedMessage != null ? mFocusedMessage.getId() : null;
+        boolean showOriginal = mTranslationManager != null
+                && mTranslationManager.isCommentOriginalVisible();
 
-        if ((mFocusedMessage == null || Helpers.equals(mFocusedMessage.getId(), message.getId())) && IMessage.checkMessage(message)) {
-            mFocusedMessage = message;
-            adapter.setFocusedMessage(message);
+        for (ChatItemMessage updated : updatedMessages) {
+            updatedIds.add(updated.getId());
+            ChatItemMessage current = findMessageById(adapter, updated.getId());
+            if (current != null
+                    && Helpers.equals(current.getOriginalMessage(), updated.getOriginalMessage())
+                    && Helpers.equals(current.getTranslationSource(), updated.getTranslationSource())) {
+                updated.copyTranslationFrom(current);
+            }
+            updated.setShowOriginal(showOriginal);
+            if (!adapter.update(updated.getId(), updated)) {
+                adapter.upsert(updated);
+            }
+            if (Helpers.equals(focusedId, updated.getId())) {
+                mFocusedMessage = updated;
+                adapter.setFocusedMessage(updated);
+            }
+        }
+
+        List<ChatItemMessage> staleMessages = new ArrayList<>();
+        for (ChatItemMessage current : adapter.getMessages()) {
+            if (Helpers.equals(commentId, current.getCommentId())
+                    && !updatedIds.contains(current.getId())) {
+                staleMessages.add(current);
+            }
+        }
+        adapter.delete(staleMessages);
+        if (mFocusedMessage != null && findMessageById(adapter, mFocusedMessage.getId()) == null) {
+            ChatItemMessage replacement = updatedMessages.get(0);
+            if (IMessage.checkMessage(replacement)) {
+                mFocusedMessage = replacement;
+                adapter.setFocusedMessage(replacement);
+            }
         }
         requestFocusedTranslations(adapter, mFocusedMessage);
     }
 
     private void requestTranslation(MessagesListAdapter<ChatItemMessage> adapter,
-                                    ChatItemMessage message, int priority) {
+                                     ChatItemMessage message, int priority) {
         if (mTranslationManager == null || !mTranslationManager.isEnabled()
-                || message.getOriginalMessage() == null || message.getOriginalMessage().trim().isEmpty()) {
+                || message.getTranslationSource() == null
+                || message.getTranslationSource().trim().isEmpty()) {
             return;
         }
-        final String messageId = message.getId();
-        final String original = message.getOriginalMessage();
+        final String commentId = message.getCommentId();
+        final String original = message.getTranslationSource();
         final String configuration = mTranslationManager.getConfigurationKey();
         mTranslationManager.translate(original, priority, (source, translated, fromCache) -> {
             if (mViewDestroyed || !configuration.equals(mTranslationManager.getConfigurationKey())
                     || !original.equals(source) || original.equals(translated)) {
                 return;
             }
-            ChatItemMessage current = findMessage(adapter, messageId, original);
-            if (current == null) {
-                return;
-            }
-            current.setTranslatedMessage(translated);
-            if (adapter.update(messageId, current)
-                    && mFocusedMessage != null && Helpers.equals(mFocusedMessage.getId(), messageId)) {
-                mFocusedMessage = current;
-                adapter.setFocusedMessage(current);
-            }
+            applyTranslation(adapter, commentId, original, translated);
         });
+    }
+
+    private void applyTranslation(MessagesListAdapter<ChatItemMessage> adapter,
+                                   String commentId, String source, String translated) {
+        List<ChatItemMessage> messages = findMessages(adapter, commentId, source);
+        if (messages.isEmpty()) {
+            return;
+        }
+        List<String> translatedParts = ChatItemMessage.splitTranslatedMessage(
+                translated, messages.get(0).getTranslationPartLengths());
+        String focusedId = mFocusedMessage != null ? mFocusedMessage.getId() : null;
+        for (ChatItemMessage message : messages) {
+            int partIndex = message.getTranslationPartIndex();
+            if (partIndex < 0 || partIndex >= translatedParts.size()) {
+                continue;
+            }
+            message.setTranslatedMessage(ChatItemMessage.decoratePart(
+                    translatedParts.get(partIndex), partIndex, translatedParts.size()));
+            if (adapter.update(message.getId(), message)
+                    && Helpers.equals(focusedId, message.getId())) {
+                mFocusedMessage = message;
+                adapter.setFocusedMessage(message);
+            }
+        }
     }
 
     private void requestFocusedTranslations(MessagesListAdapter<ChatItemMessage> adapter,
@@ -254,16 +304,32 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         if (focusedIndex < 0) {
             focusedIndex = findMessageIndex(messages, focusedMessage.getId());
         }
+
+        Set<String> requestedComments = new HashSet<>();
+        requestTranslationOnce(adapter, focusedMessage,
+                TranslationManager.PRIORITY_INTERACTIVE, requestedComments);
         if (focusedIndex < 0) {
-            requestTranslation(adapter, focusedMessage, TranslationManager.PRIORITY_INTERACTIVE);
             return;
         }
+
         int first = Math.max(0, focusedIndex - TRANSLATION_PREFETCH_RADIUS);
         int last = Math.min(messages.size() - 1, focusedIndex + TRANSLATION_PREFETCH_RADIUS);
         for (int i = first; i <= last; i++) {
-            requestTranslation(adapter, messages.get(i),
-                    i == focusedIndex ? TranslationManager.PRIORITY_INTERACTIVE
-                            : TranslationManager.PRIORITY_PREFETCH);
+            if (i == focusedIndex) {
+                continue;
+            }
+            requestTranslationOnce(adapter, messages.get(i),
+                    TranslationManager.PRIORITY_PREFETCH, requestedComments);
+        }
+    }
+
+    private void requestTranslationOnce(MessagesListAdapter<ChatItemMessage> adapter,
+                                         ChatItemMessage message, int priority,
+                                         Set<String> requestedComments) {
+        String key = message.getCommentId() != null
+                ? message.getCommentId() : message.getId();
+        if (requestedComments.add(key)) {
+            requestTranslation(adapter, message, priority);
         }
     }
 
@@ -276,15 +342,26 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         return -1;
     }
 
-    private ChatItemMessage findMessage(MessagesListAdapter<ChatItemMessage> adapter,
-                                        String messageId, String original) {
+    private ChatItemMessage findMessageById(MessagesListAdapter<ChatItemMessage> adapter,
+                                            String messageId) {
         for (ChatItemMessage current : adapter.getMessages()) {
-            if (Helpers.equals(messageId, current.getId())
-                    && Helpers.equals(original, current.getOriginalMessage())) {
+            if (Helpers.equals(messageId, current.getId())) {
                 return current;
             }
         }
         return null;
+    }
+
+    private List<ChatItemMessage> findMessages(MessagesListAdapter<ChatItemMessage> adapter,
+                                               String commentId, String source) {
+        List<ChatItemMessage> result = new ArrayList<>();
+        for (ChatItemMessage current : adapter.getMessages()) {
+            if (Helpers.equals(commentId, current.getCommentId())
+                    && Helpers.equals(source, current.getTranslationSource())) {
+                result.add(current);
+            }
+        }
+        return result;
     }
 
     private void refreshTranslations() {
