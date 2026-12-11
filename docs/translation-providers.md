@@ -1,6 +1,6 @@
 # Translation providers
 
-SmartTube's optional translation layer keeps the original text as the fallback value. Requests use a separate OkHttp client, bounded retries, per-provider health state, and a cache keyed by provider, target language, and source text.
+SmartTube's optional translation layer keeps the original text as the fallback value. Requests use a separate OkHttp client, bounded retries, per-provider health and cooldown state, and a cache keyed by provider, target language, and source text. A provider that returns HTTP 429 or a 503 with `Retry-After` is cooled down; cached translations remain available, and cache misses return the source text until one recovery probe is allowed. The TV translation settings show in-memory aggregate request, success, latency, cache-hit, fallback, and cooldown statistics; clearing them does not clear provider cooldowns.
 
 The default provider remains Google Translate's web endpoint. Microsoft Edge supports array batches. Volcengine and Google2 HTML are experimental providers exposed for testing and may change or become unavailable without notice.
 
@@ -8,7 +8,7 @@ The default provider remains Google Translate's web endpoint. Microsoft Edge sup
 
 - Google: one request per source item, automatic source-language detection.
 - Microsoft Edge: ordered JSON array requests and responses.
-- Volcengine: one JSON request per item; the simplified Chinese target is mapped to `zh` and the endpoint keeps its trailing slash.
+- Volcengine: one JSON request per item; simplified Chinese maps to `zh`, traditional Chinese to `zh-Hant`, and the endpoint keeps its trailing slash. If automatic detection echoes the source despite detecting a different language, one additional request uses that detected source explicitly. The revised provider cache namespace prevents old echo results from being reused.
 - Google2 HTML: ordered batch requests using `translateHtml`; line breaks are represented as `<br>` and URLs and video timestamps are protected with HTML placeholders before translation.
 
 Every provider validates its response shape and rejects missing, empty, reordered, or incomplete values. The manager then returns the original value for failed items and records the provider health state. It never retries forever or switches providers automatically.

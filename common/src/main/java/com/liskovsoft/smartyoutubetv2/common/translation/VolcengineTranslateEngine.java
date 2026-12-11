@@ -42,8 +42,26 @@ public final class VolcengineTranslateEngine implements TranslationEngine {
         if (text.isEmpty()) {
             return text;
         }
-        String payload = "{\"source_language\":\"auto\",\"target_language\":"
-                + quoteJson(targetCode(targetLanguage)) + ",\"text\":" + quoteJson(text) + "}";
+        String target = targetCode(targetLanguage);
+        String json = requestTranslation(text, "auto", target);
+        String translated = parseResponse(json);
+        if (text.equals(translated)) {
+            Map<?, ?> response = TranslationJson.object(TranslationJson.parse(json));
+            String detected = TranslationJson.stringOrEmpty(response.get("detected_language"));
+            if (!detected.isEmpty() && !"auto".equalsIgnoreCase(detected)
+                    && !targetCode(detected).equalsIgnoreCase(target)) {
+                // Some auto-detect responses echo the input despite detecting its source language.
+                translated = parseResponse(requestTranslation(text, detected, target));
+            }
+        }
+        return translated;
+    }
+
+    @NonNull
+    private String requestTranslation(@NonNull String text, @NonNull String source,
+                                      @NonNull String target) throws IOException {
+        String payload = "{\"source_language\":" + quoteJson(source) + ",\"target_language\":"
+                + quoteJson(target) + ",\"text\":" + quoteJson(text) + "}";
         Request request = new Request.Builder()
                 .url(ENDPOINT)
                 .header("Accept", "application/json")
@@ -58,7 +76,7 @@ public final class VolcengineTranslateEngine implements TranslationEngine {
             if (body == null) {
                 throw new IOException("Volcengine translation empty response");
             }
-            return parseResponse(body.string());
+            return body.string();
         }
     }
 
@@ -91,6 +109,11 @@ public final class VolcengineTranslateEngine implements TranslationEngine {
                 || "zh-CN".equalsIgnoreCase(normalized)
                 || "zh-Hans".equalsIgnoreCase(normalized)) {
             return "zh";
+        }
+        if ("zh-TW".equalsIgnoreCase(normalized)
+                || "zh-HK".equalsIgnoreCase(normalized)
+                || "zh-Hant".equalsIgnoreCase(normalized)) {
+            return "zh-Hant";
         }
         return normalized;
     }
@@ -129,6 +152,6 @@ public final class VolcengineTranslateEngine implements TranslationEngine {
     @NonNull
     @Override
     public String id() {
-        return "volcengine-web";
+        return "volcengine-web-v2";
     }
 }

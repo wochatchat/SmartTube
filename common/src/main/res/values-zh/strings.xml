@@ -42,6 +42,10 @@
     <string name="translation_show_original">显示原文</string>
     <string name="translation_show_translated">显示译文</string>
     <string name="translation_loading">翻译中……</string>
+    <string name="translation_statistics">翻译统计</string>
+    <string name="translation_clear_statistics">重置翻译统计</string>
+    <string name="translation_statistics_cleared">翻译统计已重置</string>
+    <string name="translation_statistics_summary">%1$s\n服务调用：%2$d 次 · 成功率：%3$d%%\n平均响应：%4$d 毫秒\n缓存命中：%5$d%% · 回退原文：%6$d 次\n可重试时间：%7$d 秒后</string>
     <string name="playback_queue_category_title">播放队列</string>
     <string name="video_max_quality">自动（最高画质）</string>
     <string name="audio_max_quality">自动（最高音质）</string>

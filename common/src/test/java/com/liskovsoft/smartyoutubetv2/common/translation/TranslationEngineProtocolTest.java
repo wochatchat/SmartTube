@@ -50,6 +50,8 @@ public class TranslationEngineProtocolTest {
         assertEquals("你好", VolcengineTranslateEngine.parseResponse(
                 "{\"base_resp\":{\"status_code\":0},\"translation\":\"你好\"}"));
         assertEquals("zh", VolcengineTranslateEngine.targetCode("zh-CN"));
+        assertEquals("zh-Hant", VolcengineTranslateEngine.targetCode("zh-TW"));
+        assertEquals("zh-Hant", VolcengineTranslateEngine.targetCode("zh_HK"));
         assertEquals("en", VolcengineTranslateEngine.targetCode("en"));
     }
 

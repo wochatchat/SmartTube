@@ -38,6 +38,26 @@ public final class TranslationManager {
         void onTranslationSettingsChanged();
     }
 
+    /** In-memory aggregates since app startup or the last reset. Contains no source text. */
+    public static final class Statistics {
+        public final long requests;
+        public final long successes;
+        public final long averageResponseMs;
+        public final int cacheHitPercent;
+        public final long fallbacks;
+        public final long cooldownMs;
+
+        Statistics(long requests, long successes, long averageResponseMs,
+                   int cacheHitPercent, long fallbacks, long cooldownMs) {
+            this.requests = requests;
+            this.successes = successes;
+            this.averageResponseMs = averageResponseMs;
+            this.cacheHitPercent = cacheHitPercent;
+            this.fallbacks = fallbacks;
+            this.cooldownMs = cooldownMs;
+        }
+    }
+
     private static final String PREFS = "smarttube_translation";
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_TARGET = "target_language";
@@ -97,6 +117,7 @@ public final class TranslationManager {
     private final AtomicLong mSequence = new AtomicLong();
     private final AtomicLong mConfigurationRevision = new AtomicLong();
     private final Map<String, List<Callback>> mPending = new HashMap<>();
+    private final Map<String, TranslationProviderState> mProviderStates = new HashMap<>();
     private final List<WeakReference<SettingsListener>> mSettingsListeners = new ArrayList<>();
 
     private TranslationManager(@NonNull Context context) {
@@ -265,6 +286,27 @@ public final class TranslationManager {
         mPrefs.edit().remove("health_" + engine().id()).apply();
     }
 
+    @NonNull
+    public Statistics statistics() {
+        return providerState(engine()).snapshot(android.os.SystemClock.elapsedRealtime());
+    }
+
+    public void clearStatistics() {
+        providerState(engine()).clearStatistics();
+    }
+
+    @NonNull
+    private TranslationProviderState providerState(@NonNull TranslationEngine engine) {
+        synchronized (mProviderStates) {
+            TranslationProviderState state = mProviderStates.get(engine.id());
+            if (state == null) {
+                state = new TranslationProviderState();
+                mProviderStates.put(engine.id(), state);
+            }
+            return state;
+        }
+    }
+
     public void clearCache() {
         mCache.clear();
     }
@@ -279,7 +321,12 @@ public final class TranslationManager {
         if (!isEnabled() || original.trim().isEmpty()) {
             return null;
         }
-        return mCache.getMemory(engine().id(), getTargetLanguage(), original);
+        TranslationEngine engine = engine();
+        String value = mCache.getMemory(engine.id(), getTargetLanguage(), original);
+        if (value != null) {
+            providerState(engine).recordText(true);
+        }
+        return value;
     }
 
     public void translate(@NonNull String original, @NonNull Callback callback) {
@@ -297,6 +344,7 @@ public final class TranslationManager {
         final String key = configuration + "\n" + original;
         String cached = mCache.getMemory(engine.id(), target, original);
         if (cached != null) {
+            providerState(engine).recordText(true);
             final String cachedValue = cached;
             mMain.post(() -> {
                 boolean currentConfiguration = configuration.equals(getConfigurationKey());
@@ -315,22 +363,15 @@ public final class TranslationManager {
             mPending.put(key, callbacks);
         }
         submit(priority, () -> {
+            TranslationProviderState state = providerState(engine);
             String result = mCache.get(engine.id(), target, original);
             boolean fromCache = result != null;
-            if (result == null) {
-                result = original;
-                try {
-                    List<String> values = translateChunk(engine, Collections.singletonList(original), target);
-                    if (values.size() == 1 && values.get(0) != null
-                            && !values.get(0).trim().isEmpty()) {
-                        result = values.get(0);
-                        mCache.put(engine.id(), target, original, result);
-                        recordHealth(engine, true);
-                    } else {
-                        recordHealth(engine, false);
-                    }
-                } catch (IOException | RuntimeException error) {
-                    recordHealth(engine, false);
+            state.recordText(fromCache);
+            if (!fromCache) {
+                List<String> values = requestTranslation(engine, Collections.singletonList(original), target);
+                result = values == null || values.isEmpty() ? original : values.get(0);
+                if (values != null && !values.isEmpty()) {
+                    mCache.put(engine.id(), target, original, result);
                 }
             }
             final String translated = result;
@@ -370,6 +411,8 @@ public final class TranslationManager {
             List<String> result = new ArrayList<>(Collections.nCopies(input.size(), (String) null));
             List<String> misses = new ArrayList<>();
             List<Integer> positions = new ArrayList<>();
+            TranslationProviderState state = providerState(engine);
+            long cacheHits = 0L;
             for (int i = 0; i < input.size(); i++) {
                 String value = input.get(i);
                 String cached = mCache.get(engine.id(), target, value);
@@ -377,34 +420,20 @@ public final class TranslationManager {
                     misses.add(value);
                     positions.add(i);
                 } else {
+                    cacheHits++;
                     result.set(i, cached);
                 }
             }
+            state.recordText(true, cacheHits);
+            state.recordText(false, misses.size());
             int start = 0;
             while (start < misses.size()) {
                 int end = chunkEnd(misses, start);
                 List<String> chunk = misses.subList(start, end);
-                List<String> translated = null;
-                try {
-                    translated = translateChunk(engine, chunk, target);
-                    if (translated.size() != chunk.size()) {
-                        throw new IOException("translation batch size mismatch");
-                    }
-                    for (String value : translated) {
-                        if (value == null || value.trim().isEmpty()) {
-                            throw new IOException("translation batch contains empty text");
-                        }
-                    }
-                    recordHealth(engine, true);
-                } catch (IOException | RuntimeException error) {
-                    translated = null;
-                    recordHealth(engine, false);
-                }
+                List<String> translated = requestTranslation(engine, chunk, target);
                 for (int i = 0; i < chunk.size(); i++) {
-                    String value = translated != null ? translated.get(i) : null;
-                    if (value == null || value.trim().isEmpty()) {
-                        value = chunk.get(i);
-                    } else {
+                    String value = translated != null ? translated.get(i) : chunk.get(i);
+                    if (translated != null) {
                         mCache.put(engine.id(), target, chunk.get(i), value);
                     }
                     result.set(positions.get(start + i), value);
@@ -443,6 +472,38 @@ public final class TranslationManager {
 
     private void recordHealth(@NonNull TranslationEngine engine, boolean success) {
         mPrefs.edit().putString("health_" + engine.id(), success ? "ok" : "error").apply();
+    }
+
+    @Nullable
+    private List<String> requestTranslation(@NonNull TranslationEngine engine,
+                                            @NonNull List<String> values,
+                                            @NonNull String target) {
+        TranslationProviderState state = providerState(engine);
+        long startedAt = android.os.SystemClock.elapsedRealtime();
+        long generation = state.tryAcquire(startedAt);
+        if (generation < 0L) {
+            state.recordFallbacks(values.size());
+            return null;
+        }
+        boolean success = false;
+        long retryAfter = 0L;
+        try {
+            List<String> translated = translateChunk(engine, values, target);
+            success = true;
+            return translated;
+        } catch (TranslationNetwork.HttpException error) {
+            retryAfter = error.retryAfterMs;
+        } catch (IOException | RuntimeException ignored) {
+            // Only aggregate outcomes are retained; provider errors cannot replace UI text.
+        } finally {
+            long finishedAt = android.os.SystemClock.elapsedRealtime();
+            state.recordResult(generation, success, finishedAt - startedAt, retryAfter, finishedAt);
+            recordHealth(engine, success && state.retryAfterMs(finishedAt) == 0L);
+            if (!success) {
+                state.recordFallbacks(values.size());
+            }
+        }
+        return null;
     }
 
     @NonNull

@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.translation;
 import androidx.annotation.NonNull;
 
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -13,6 +14,15 @@ final class TranslationNetwork {
     private static final int MAX_ATTEMPTS = 3;
     private static final long RETRY_DELAY_MS = 300L;
 
+    static final class HttpException extends IOException {
+        final long retryAfterMs;
+
+        HttpException(int status, long retryAfterMs) {
+            super("translation HTTP " + status);
+            this.retryAfterMs = retryAfterMs;
+        }
+    }
+
     private TranslationNetwork() {
     }
 
@@ -21,11 +31,22 @@ final class TranslationNetwork {
         IOException lastError = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             try {
-                Response response = client.newCall(request).execute();
+                okhttp3.Call call = client.newCall(request);
+                call.timeout().timeout(25L, TimeUnit.SECONDS);
+                Response response = call.execute();
+                long retryAfterMs = TranslationRetryAfter.delayMillis(response, System.currentTimeMillis());
+                if (!response.isSuccessful() && (response.code() == 429 || retryAfterMs > 0L)) {
+                    int status = response.code();
+                    response.close();
+                    throw new HttpException(status, retryAfterMs);
+                }
                 if (!isRetryable(response.code()) || attempt == MAX_ATTEMPTS - 1) {
                     return response;
                 }
                 response.close();
+            } catch (HttpException error) {
+                // The provider's cooldown handles this; do not retry a rate limit in this call.
+                throw error;
             } catch (IOException error) {
                 lastError = error;
                 if (attempt == MAX_ATTEMPTS - 1) {
@@ -43,6 +64,6 @@ final class TranslationNetwork {
     }
 
     private static boolean isRetryable(int code) {
-        return code == 429 || code >= 500 && code <= 599;
+        return code >= 500 && code <= 599;
     }
 }

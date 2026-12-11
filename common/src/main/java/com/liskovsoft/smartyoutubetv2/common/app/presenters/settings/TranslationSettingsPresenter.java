@@ -45,6 +45,15 @@ public class TranslationSettingsPresenter extends BasePresenter<Void> {
                 getContext().getString(R.string.translation_health, healthTitle()),
                 option -> mTranslationManager.clearHealthStatus()));
         settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.translation_statistics),
+                option -> showStatistics()));
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.translation_clear_statistics),
+                option -> {
+                    mTranslationManager.clearStatistics();
+                    MessageHelpers.showMessage(getContext(), R.string.translation_statistics_cleared);
+                }));
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
                 getContext().getString(R.string.translation_clear_cache),
                 option -> {
                     mTranslationManager.clearCache();
@@ -90,6 +99,16 @@ public class TranslationSettingsPresenter extends BasePresenter<Void> {
                 option -> mTranslationManager.setEngine(TranslationManager.ENGINE_GOOGLE2),
                 mTranslationManager.getEngine() == TranslationManager.ENGINE_GOOGLE2));
         return options;
+    }
+
+    private void showStatistics() {
+        TranslationManager.Statistics statistics = mTranslationManager.statistics();
+        String value = getContext().getString(R.string.translation_statistics_summary,
+                mTranslationManager.getEngineId(), statistics.requests,
+                statistics.requests == 0L ? 0L : statistics.successes * 100L / statistics.requests,
+                statistics.averageResponseMs, statistics.cacheHitPercent, statistics.fallbacks,
+                (statistics.cooldownMs + 999L) / 1000L);
+        MessageHelpers.showLongMessage(getContext(), value);
     }
 
     private String healthTitle() {

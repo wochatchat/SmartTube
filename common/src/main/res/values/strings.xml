@@ -42,6 +42,10 @@
     <string name="translation_show_original">Show original</string>
     <string name="translation_show_translated">Show translation</string>
     <string name="translation_loading">Translating...</string>
+    <string name="translation_statistics">Translation statistics</string>
+    <string name="translation_clear_statistics">Reset translation statistics</string>
+    <string name="translation_statistics_cleared">Translation statistics reset</string>
+    <string name="translation_statistics_summary">%1$s\nProvider calls: %2$d · Success: %3$d%%\nAverage response: %4$d ms\nCache hits: %5$d%% · Original fallbacks: %6$d\nRetry available in: %7$d s</string>
     <string name="playback_queue_category_title">Playback queue</string>
     <string name="video_max_quality">Auto (max quality)</string>
     <string name="audio_max_quality">Auto (max quality)</string>
