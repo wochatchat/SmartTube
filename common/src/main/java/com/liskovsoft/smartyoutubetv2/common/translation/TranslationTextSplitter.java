@@ -114,14 +114,15 @@ public final class TranslationTextSplitter {
                 && Character.isLowSurrogate(value.charAt(end))) {
             if (end + 1 <= max) {
                 end++;
-            } else if (end - 1 >= min) {
+            } else if (end - 1 >= segmentStart) {
+                // A short translation can have fewer code points than source parts.
+                // Empty parts are preferable to splitting a surrogate pair.
                 end--;
             }
         }
         if (end > segmentStart && end < value.length()
-                && value.charAt(end - 1) == '\r' && value.charAt(end) == '\n'
-                && end + 1 <= max) {
-            end++;
+                && value.charAt(end - 1) == '\r' && value.charAt(end) == '\n') {
+            end = end + 1 <= max ? end + 1 : end - 1;
         }
         return end;
     }

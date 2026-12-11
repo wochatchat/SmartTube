@@ -221,6 +221,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                     && Helpers.equals(current.getOriginalMessage(), updated.getOriginalMessage())
                     && Helpers.equals(current.getTranslationSource(), updated.getTranslationSource())) {
                 updated.copyTranslationFrom(current);
+                updated.retainTranslation(mTranslationManager != null
+                        ? mTranslationManager.getConfigurationKey() : null);
             }
             updated.setShowOriginal(showOriginal);
             if (!adapter.update(updated.getId(), updated)) {
@@ -261,7 +263,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         final String original = message.getTranslationSource();
         final String configuration = mTranslationManager.getConfigurationKey();
         mTranslationManager.translate(original, priority, (source, translated, fromCache) -> {
-            if (mViewDestroyed || !configuration.equals(mTranslationManager.getConfigurationKey())
+            if (mViewDestroyed || mMessagesAdapter != adapter
+                    || !configuration.equals(mTranslationManager.getConfigurationKey())
                     || !original.equals(source) || original.equals(translated)) {
                 return;
             }
@@ -284,7 +287,8 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                 continue;
             }
             message.setTranslatedMessage(ChatItemMessage.decoratePart(
-                    translatedParts.get(partIndex), partIndex, translatedParts.size()));
+                    translatedParts.get(partIndex), partIndex, translatedParts.size()),
+                    mTranslationManager.getConfigurationKey());
             if (adapter.update(message.getId(), message)
                     && Helpers.equals(focusedId, message.getId())) {
                 mFocusedMessage = message;
@@ -372,7 +376,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         boolean showOriginal = mTranslationManager.isCommentOriginalVisible();
         for (ChatItemMessage message : mMessagesAdapter.getMessages()) {
             message.setShowOriginal(showOriginal);
-            message.setTranslatedMessage(null);
+            message.retainTranslation(mTranslationManager.getConfigurationKey());
             mMessagesAdapter.update(message);
         }
         if (enabled) {

@@ -25,4 +25,5 @@
     <item name="channel_new_content" type="id"/>
     <item name="linkify_click_handler" type="id"/>
     <item name="translation_binding" type="id"/>
+    <item name="translation_action" type="id"/>
 </resources>

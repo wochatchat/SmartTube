@@ -32,6 +32,7 @@ public class ChatItemMessage implements IMessage {
     private String mOriginalMessage;
     private String mTranslationSource;
     private String mTranslatedMessage;
+    private String mTranslationConfiguration;
     private int mTranslationPartIndex;
     private int[] mTranslationPartLengths = new int[]{0};
     private boolean mShowOriginal;
@@ -206,9 +207,16 @@ public class ChatItemMessage implements IMessage {
         return mTranslationPartLengths.clone();
     }
 
-    public void setTranslatedMessage(String translatedMessage) {
+    public void setTranslatedMessage(String translatedMessage, String configuration) {
         mTranslatedMessage = translatedMessage;
+        mTranslationConfiguration = translatedMessage != null ? configuration : null;
         mText = buildText();
+    }
+
+    public void retainTranslation(String configuration) {
+        if (mTranslationConfiguration != null && !mTranslationConfiguration.equals(configuration)) {
+            setTranslatedMessage(null, null);
+        }
     }
 
     public void setShowOriginal(boolean showOriginal) {
@@ -224,6 +232,7 @@ public class ChatItemMessage implements IMessage {
             return;
         }
         mTranslatedMessage = other.mTranslatedMessage;
+        mTranslationConfiguration = other.mTranslationConfiguration;
         mShowOriginal = other.mShowOriginal;
         mText = buildText();
     }

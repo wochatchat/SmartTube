@@ -40,6 +40,7 @@
     <string name="translation_original_and_translated">Keep original comments</string>
     <string name="translation_translate">Translate</string>
     <string name="translation_show_original">Show original</string>
+    <string name="translation_show_translated">Show translation</string>
     <string name="translation_loading">Translating...</string>
     <string name="playback_queue_category_title">Playback queue</string>
     <string name="video_max_quality">Auto (max quality)</string>

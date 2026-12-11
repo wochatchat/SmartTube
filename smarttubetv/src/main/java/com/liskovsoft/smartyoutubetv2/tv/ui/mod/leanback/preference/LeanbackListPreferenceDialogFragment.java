@@ -179,31 +179,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
 
             messageView.setFocusable(true);
             messageView.setVisibility(View.VISIBLE);
-            messageView.setText(message);
-
-            LinkifyCompat.addLinks(messageView, LinkifyCompat.WEB_URLS | LinkifyCompat.TIME_CODES, new LinkifyClickHandler() {
-                private final Context context = messageView.getContext();
-
-                @Override
-                public void onUrlClick(String link) {
-                    // Can't handle all intents internally (e.g. channel url)
-                    //Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
-                    //intent.setClass(context, SplashActivity.class);
-                    //
-                    //if (intent.resolveActivity(context.getPackageManager()) != null) {
-                    //    context.startActivity(intent);
-                    //} else {
-                    //    Utils.showMultiChooser(context, Uri.parse(link));
-                    //}
-
-                    Utils.openUrlInternally(context, Uri.parse(link));
-                }
-
-                @Override
-                public void onTimeClick(String timeCode) {
-                    PlaybackPresenter.instance(context).setPosition(timeCode);
-                }
-            });
+            bindDialogMessage(messageView, message);
 
             // Modified. Remove other views.
             ViewGroup parent = (ViewGroup) verticalGridView.getParent();
@@ -211,6 +187,27 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         }
 
         return view;
+    }
+
+    protected CharSequence getDialogMessage() {
+        return mDialogMessage;
+    }
+
+    protected void bindDialogMessage(TextView messageView, CharSequence message) {
+        messageView.setText(message);
+        LinkifyCompat.addLinks(messageView, LinkifyCompat.WEB_URLS | LinkifyCompat.TIME_CODES, new LinkifyClickHandler() {
+            private final Context context = messageView.getContext();
+
+            @Override
+            public void onUrlClick(String link) {
+                Utils.openUrlInternally(context, Uri.parse(link));
+            }
+
+            @Override
+            public void onTimeClick(String timeCode) {
+                PlaybackPresenter.instance(context).setPosition(timeCode);
+            }
+        });
     }
 
     public RecyclerView.Adapter<ViewHolder> onCreateAdapter() {

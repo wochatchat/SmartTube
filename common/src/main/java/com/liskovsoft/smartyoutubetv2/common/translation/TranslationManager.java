@@ -158,7 +158,7 @@ public final class TranslationManager {
             return;
         }
         mPrefs.edit().putBoolean(KEY_COMMENT_ORIGINAL, visible).apply();
-        notifySettingsChanged();
+        notifySettingsChanged(false);
     }
 
     @NonNull
@@ -223,7 +223,13 @@ public final class TranslationManager {
     }
 
     private void notifySettingsChanged() {
-        mConfigurationRevision.incrementAndGet();
+        notifySettingsChanged(true);
+    }
+
+    private void notifySettingsChanged(boolean invalidateTranslations) {
+        if (invalidateTranslations) {
+            mConfigurationRevision.incrementAndGet();
+        }
         List<SettingsListener> listeners = new ArrayList<>();
         synchronized (mSettingsListeners) {
             Iterator<WeakReference<SettingsListener>> iterator = mSettingsListeners.iterator();
@@ -496,6 +502,12 @@ public final class TranslationManager {
                 if (split > start + MAX_TEXT_CHARS / 2) {
                     end = split + 1;
                 }
+            }
+            if (end < value.length() && end > start
+                    && (Character.isHighSurrogate(value.charAt(end - 1))
+                    && Character.isLowSurrogate(value.charAt(end))
+                    || value.charAt(end - 1) == '\r' && value.charAt(end) == '\n')) {
+                end--;
             }
             result.add(value.substring(start, end));
             start = end;

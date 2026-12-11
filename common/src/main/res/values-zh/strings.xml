@@ -40,6 +40,7 @@
     <string name="translation_original_and_translated">保留评论原文</string>
     <string name="translation_translate">翻译</string>
     <string name="translation_show_original">显示原文</string>
+    <string name="translation_show_translated">显示译文</string>
     <string name="translation_loading">翻译中……</string>
     <string name="playback_queue_category_title">播放队列</string>
     <string name="video_max_quality">自动（最高画质）</string>

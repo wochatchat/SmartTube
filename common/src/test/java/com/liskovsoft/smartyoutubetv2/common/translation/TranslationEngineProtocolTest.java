@@ -111,6 +111,47 @@ public class TranslationEngineProtocolTest {
     }
 
     @Test
+    public void managerKeepsEmojiWholeAtRequestLimit() {
+        String value = repeat("a", 4499) + "😀" + repeat("b", 4500);
+        List<String> parts = TranslationManager.splitText(value);
+        assertEquals(value, join(parts));
+        for (String part : parts) {
+            assertTrue(part.length() <= 4500);
+            assertTrue(hasWellFormedSurrogates(part));
+        }
+    }
+
+    @Test
+    public void managerKeepsWindowsNewlinesWholeAtRequestLimit() {
+        String value = repeat("a", 4499) + "\r\n" + repeat("b", 4500);
+        List<String> parts = TranslationManager.splitText(value);
+        assertEquals(value, join(parts));
+        for (String part : parts) {
+            assertTrue(part.length() <= 4500);
+            assertTrue(!part.endsWith("\r"));
+            assertTrue(!part.startsWith("\n"));
+        }
+    }
+
+    @Test
+    public void splitterKeepsShortEmojiTranslationWhole() {
+        List<String> parts = TranslationTextSplitter.splitBySourceLengths("😀", new int[]{1, 1});
+        assertEquals(2, parts.size());
+        assertEquals("😀", join(parts));
+        for (String part : parts) {
+            assertTrue(hasWellFormedSurrogates(part));
+        }
+    }
+
+    @Test
+    public void splitterKeepsShortWindowsNewlineWhole() {
+        List<String> parts = TranslationTextSplitter.splitBySourceLengths("\r\n", new int[]{1, 1});
+        assertEquals(2, parts.size());
+        assertEquals("\r\n", join(parts));
+        assertTrue(!parts.get(0).endsWith("\r"));
+    }
+
+    @Test
     public void managerNormalizesLocaleSeparators() {
         assertEquals("zh-CN", TranslationManager.normalizeLanguage(" zh_CN "));
     }
