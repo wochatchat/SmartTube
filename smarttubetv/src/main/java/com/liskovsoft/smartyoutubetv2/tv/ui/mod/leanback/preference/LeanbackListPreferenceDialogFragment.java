@@ -193,6 +193,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         return mDialogMessage;
     }
 
+    @SuppressLint("WrongConstant") // LinkifyCompat also supports video time codes.
     protected void bindDialogMessage(TextView messageView, CharSequence message) {
         messageView.setText(message);
         LinkifyCompat.addLinks(messageView, LinkifyCompat.WEB_URLS | LinkifyCompat.TIME_CODES, new LinkifyClickHandler() {
